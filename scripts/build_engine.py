@@ -43,7 +43,7 @@ OVERRIDES = {
 EXTRAS = ["gguf>=0.10"]
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
-# release. Windows always uses it; Macs with less than 24 GB of memory do too.
+# release. Windows always uses it; 16–23 GB Macs do too.
 YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.10"
 YUE2CPP_ASSETS = {
     "darwin": ("yue2cpp-e8b39f7-macos-arm64-metal.tar.gz",

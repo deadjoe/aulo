@@ -46,12 +46,13 @@ The engine reports real stages (preparing, writing, performing, rendering, mixin
 
 Aulo decides the engine from the hardware, never from a person's choice (`src-tauri/src/plan.rs`). The rule is evaluated the same way on every start, since a computer's hardware does not change:
 
-| Computer                                                                           | Engine                                                                                              |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Mac, Apple silicon, 24 GB or more                                                  | PyTorch on MPS (GROOVE's reference engine)                                                          |
-| Mac, Apple silicon, 8–23 GB                                                        | GGUF Q8_0 on Metal; 8 GB machines get GROOVE's 12 288-token context (songs up to about 4.9 minutes) |
-| Windows, NVIDIA RTX 20 series or newer (compute capability 7.5+) with 8 GB or more | GGUF Q8_0 on CUDA, the same small context on 8 GB cards; Windows uses only this engine              |
-| Anything else                                                                      | Not supported, said plainly in setup                                                                |
+| Computer                                                                           | Engine                                                                                                                                                         |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mac, Apple silicon, 24 GB or more                                                  | PyTorch on MPS (GROOVE's reference engine)                                                                                                                     |
+| Mac, Apple silicon, 16–23 GB                                                       | GGUF Q8_0 on Metal (measured 7.78 GiB peak against a 16 GB Mac's ~10.67 GiB Metal limit)                                                                       |
+| Mac, Apple silicon, less than 16 GB                                                | Not supported: with GROOVE's 12 288-token context the GGUF engine peaked at 5.24 GiB, against an 8 GB Mac's ~5.33 GiB Metal limit before macOS and Aulo itself |
+| Windows, NVIDIA RTX 20 series or newer (compute capability 7.5+) with 8 GB or more | GGUF Q8_0 on CUDA, the same small context on 8 GB cards; Windows uses only this engine                                                                         |
+| Anything else                                                                      | Not supported, said plainly in setup                                                                                                                           |
 
 The bridge receives the plan as `AULO_ENGINE` (and `YUE2_GROOVE_GGUF_MAX_SEQ` for the small context) and runs exactly that engine; if the GGUF binaries are missing it reports a damaged install rather than switching engines. Without a plan (development) it falls back to GROOVE's `BACKEND=auto`. Development builds can force an engine with `AULO_FORCE_ENGINE=gguf|torch`.
 
