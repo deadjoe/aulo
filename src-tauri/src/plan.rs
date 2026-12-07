@@ -67,18 +67,22 @@ fn marketed(gib: f64) -> u32 {
 
 /// The engine for this computer, or why it cannot make songs.
 ///
-/// - Mac with Apple silicon, 16 GB or more: PyTorch on MPS.
-/// - Mac with Apple silicon, 8–15 GB: GGUF on Metal, with the small context at 8 GB.
+/// - Mac with Apple silicon, 24 GB or more: PyTorch on MPS.
+/// - Mac with Apple silicon, 8–23 GB: GGUF on Metal, with the small context at 8 GB.
+///   PyTorch does not fit below 24 GB: measured with the MPS limit of a 16 GB Mac
+///   (8.53 GiB), it ran out of memory allocating the singing stage's KV cache, while
+///   the limit of a 24 GB Mac (12.8 GiB) peaked at 9.96 GiB. An 18 GB Mac's limit
+///   (about 9.6 GiB) is below that peak too.
 /// - Windows with an NVIDIA card of 8 GB or more: GGUF on CUDA, the small context at 8 GB.
 ///   Windows uses only the GGUF engine.
 pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
     match (h.platform.as_str(), h.arch.as_str()) {
         ("macos", "aarch64") => match marketed(h.memory_gi_b) {
-            16.. => Ok(Plan {
+            24.. => Ok(Plan {
                 engine: Engine::Torch,
                 context_cap: None,
             }),
-            8..=15 => Ok(Plan {
+            8..=23 => Ok(Plan {
                 engine: Engine::Gguf,
                 context_cap: (marketed(h.memory_gi_b) <= 8).then_some(SMALL_CONTEXT),
             }),
@@ -286,15 +290,19 @@ mod tests {
     };
 
     #[test]
-    fn macs_with_16_gb_or_more_use_pytorch_on_mps() {
+    fn macs_with_24_gb_or_more_use_pytorch_on_mps() {
         assert_eq!(plan(&mac(64.0)), Ok(TORCH));
         assert_eq!(plan(&mac(32.0)), Ok(TORCH));
-        // A 16 GB Mac reports a little under 16 GiB and still counts as 16.
-        assert_eq!(plan(&mac(15.6)), Ok(TORCH));
+        // A 24 GB Mac reports a little under 24 GiB and still counts as 24.
+        assert_eq!(plan(&mac(23.6)), Ok(TORCH));
     }
 
     #[test]
     fn smaller_macs_use_gguf_and_8_gb_gets_the_small_context() {
+        // PyTorch runs out of memory below 24 GB, so 16 and 18 GB Macs use GGUF too.
+        for memory in [15.6, 16.0, 18.0, 22.4] {
+            assert_eq!(plan(&mac(memory)), Ok(GGUF), "{memory}");
+        }
         assert_eq!(plan(&mac(12.0)), Ok(GGUF));
         assert_eq!(plan(&mac(8.0)), Ok(GGUF_SMALL));
         assert!(plan(&mac(4.0)).unwrap_err().contains("8 GB"));

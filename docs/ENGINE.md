@@ -48,8 +48,8 @@ Aulo decides the engine from the hardware, never from a person's choice (`src-ta
 
 | Computer                                                                           | Engine                                                                                              |
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Mac, Apple silicon, 16 GB or more                                                  | PyTorch on MPS (GROOVE's reference engine)                                                          |
-| Mac, Apple silicon, 8–15 GB                                                        | GGUF Q8_0 on Metal; 8 GB machines get GROOVE's 12 288-token context (songs up to about 4.9 minutes) |
+| Mac, Apple silicon, 24 GB or more                                                  | PyTorch on MPS (GROOVE's reference engine)                                                          |
+| Mac, Apple silicon, 8–23 GB                                                        | GGUF Q8_0 on Metal; 8 GB machines get GROOVE's 12 288-token context (songs up to about 4.9 minutes) |
 | Windows, NVIDIA RTX 20 series or newer (compute capability 7.5+) with 8 GB or more | GGUF Q8_0 on CUDA, the same small context on 8 GB cards; Windows uses only this engine              |
 | Anything else                                                                      | Not supported, said plainly in setup                                                                |
 
