@@ -56,6 +56,22 @@ describe("hardware eligibility", () => {
       status: "limited",
       title: "This graphics card has too little memory",
     }));
+  it("uses the plan's own heading for an old card or driver", () =>
+    expect(
+      assessHardware({
+        ...mac,
+        platform: "windows",
+        arch: "x86_64",
+        gpu: "NVIDIA GeForce GTX 1080",
+        gpuMemoryGiB: 8,
+        blocker:
+          "Aulo needs an NVIDIA GeForce RTX 20 series or newer graphics card to make music. This PC’s graphics card is too old for Aulo’s music engine.",
+        blockerTitle: "This graphics card is too old for Aulo",
+      }),
+    ).toMatchObject({
+      status: "limited",
+      title: "This graphics card is too old for Aulo",
+    }));
   it("accepts a PC the plan accepts", () =>
     expect(
       assessHardware({

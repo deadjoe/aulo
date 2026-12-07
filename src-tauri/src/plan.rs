@@ -84,19 +84,84 @@ pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
             }),
             _ => Err("Aulo needs a Mac with Apple silicon and at least 8 GB of memory to make music."),
         },
-        ("windows", "x86_64") => match h.gpu_memory_gi_b.map(marketed) {
-            Some(8..) => Ok(Plan {
-                engine: Engine::Gguf,
-                context_cap: (marketed(h.gpu_memory_gi_b.unwrap_or(0.0)) <= 8)
-                    .then_some(SMALL_CONTEXT),
-            }),
-            Some(_) => {
-                Err("Aulo needs an NVIDIA graphics card with at least 8 GB of memory to make music.")
+        ("windows", "x86_64") => {
+            let Some(memory) = h.gpu_memory_gi_b.map(marketed) else {
+                return Err("Aulo couldn’t find an NVIDIA graphics card. If this PC has one, update its driver, then check again.");
+            };
+            if too_old_for_the_engine(h) {
+                return Err(OLD_CARD);
             }
-            None => Err("Aulo couldn’t find an NVIDIA graphics card. If this PC has one, update its driver, then check again."),
-        },
+            if memory < 8 {
+                return Err(
+                    "Aulo needs an NVIDIA graphics card with at least 8 GB of memory to make music.",
+                );
+            }
+            if driver_too_old(h) {
+                return Err(OLD_DRIVER);
+            }
+            Ok(Plan {
+                engine: Engine::Gguf,
+                context_cap: (memory <= 8).then_some(SMALL_CONTEXT),
+            })
+        }
         ("macos", _) => Err("Aulo needs a Mac with Apple silicon to make music."),
         _ => Err("Aulo makes music on Macs with Apple silicon and on Windows PCs with an NVIDIA graphics card."),
+    }
+}
+
+const OLD_CARD: &str = "Aulo needs an NVIDIA GeForce RTX 20 series or newer graphics card to make music. This PC’s graphics card is too old for Aulo’s music engine.";
+const OLD_DRIVER: &str = "Your NVIDIA graphics driver is too old for Aulo. Update it with the NVIDIA app or from nvidia.com, then check again.";
+
+/// The oldest NVIDIA cards the GGUF engine runs on: Turing (compute capability 7.5).
+/// GROOVE's yue2.cpp release carries machine code for 8.0 and newer and Turing PTX
+/// (compiled by the driver on first use), so older cards (GTX 10 series and before)
+/// have nothing they can run.
+const OLDEST_CARD: (u32, u32) = (7, 5);
+/// The engine is built with CUDA 12.8. Newer cards run its machine code on any CUDA 12
+/// driver (minor version compatibility, Windows 528.33); Turing compiles its PTX, which
+/// needs a driver that knows CUDA 12.8 (Windows 570.65).
+const OLDEST_DRIVER: (u32, u32) = (528, 33);
+const OLDEST_DRIVER_TURING: (u32, u32) = (570, 65);
+
+/// "8.6" or "566.36" as two numbers.
+fn pair(text: &str) -> Option<(u32, u32)> {
+    let (major, minor) = text.trim().split_once('.')?;
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+/// A card the engine has no code for. Without a reported compute capability (an old
+/// driver, or a card found only through DXGI), GeForce GTX and TITAN X cards are Pascal
+/// or older, except the GTX 16 series (Turing, which has too little memory anyway).
+fn too_old_for_the_engine(h: &Hardware) -> bool {
+    match h.gpu_compute.as_deref().and_then(pair) {
+        Some(compute) => compute < OLDEST_CARD,
+        None => h.gpu.as_deref().is_some_and(|name| {
+            let name = name.to_uppercase();
+            (name.contains("GTX") && !name.contains("GTX 16")) || name.contains("TITAN X")
+        }),
+    }
+}
+
+/// A driver that cannot run the engine on this card. An unknown driver is not judged.
+fn driver_too_old(h: &Hardware) -> bool {
+    let Some(driver) = h.gpu_driver.as_deref().and_then(pair) else {
+        return false;
+    };
+    let turing = h.gpu_compute.as_deref().and_then(pair) == Some(OLDEST_CARD);
+    driver
+        < if turing {
+            OLDEST_DRIVER_TURING
+        } else {
+            OLDEST_DRIVER
+        }
+}
+
+/// Setup's heading for a reason `plan` gives, where the general one would mislead.
+pub fn blocker_title(reason: &str) -> Option<&'static str> {
+    match reason {
+        OLD_CARD => Some("This graphics card is too old for Aulo"),
+        OLD_DRIVER => Some("Update your NVIDIA graphics driver"),
+        _ => None,
     }
 }
 
@@ -179,8 +244,10 @@ mod tests {
             gpu: None,
             gpu_memory_gi_b: None,
             gpu_driver: None,
+            gpu_compute: None,
             data_path: "/test".into(),
             blocker: None,
+            blocker_title: None,
         }
     }
 
@@ -188,9 +255,20 @@ mod tests {
         Hardware {
             platform: "windows".into(),
             arch: "x86_64".into(),
-            gpu: vram.map(|_| "NVIDIA GeForce".into()),
+            gpu: vram.map(|_| "NVIDIA GeForce RTX 4070".into()),
             gpu_memory_gi_b: vram,
+            gpu_driver: vram.map(|_| "591.44".into()),
+            gpu_compute: vram.map(|_| "8.9".into()),
             ..mac(32.0)
+        }
+    }
+
+    fn card(name: &str, vram: f64, driver: Option<&str>, compute: Option<&str>) -> Hardware {
+        Hardware {
+            gpu: Some(name.into()),
+            gpu_driver: driver.map(Into::into),
+            gpu_compute: compute.map(Into::into),
+            ..pc(Some(vram))
         }
     }
 
@@ -279,6 +357,74 @@ mod tests {
         assert_eq!(TORCH.max_song_seconds(), 360);
         assert_eq!(GGUF.max_song_seconds(), 360);
         assert_eq!(GGUF_SMALL.max_song_seconds(), 290);
+    }
+
+    #[test]
+    fn cards_older_than_rtx_20_are_told_plainly_before_any_download() {
+        // Pascal: 8 GB and more, but no code the engine can run.
+        for (name, vram) in [
+            ("NVIDIA GeForce GTX 1080", 8.0),
+            ("NVIDIA GeForce GTX 1080 Ti", 11.0),
+        ] {
+            let pascal = card(name, vram, Some("566.36"), Some("6.1"));
+            assert_eq!(plan(&pascal), Err(OLD_CARD), "{name}");
+        }
+        // Volta has no code either.
+        assert_eq!(
+            plan(&card("NVIDIA TITAN V", 12.0, Some("566.36"), Some("7.0"))),
+            Err(OLD_CARD)
+        );
+        // Found without a compute capability (old driver, or DXGI only): told by name.
+        assert_eq!(
+            plan(&card("NVIDIA GeForce GTX 1070", 8.0, None, None)),
+            Err(OLD_CARD)
+        );
+        assert_eq!(
+            plan(&card("NVIDIA TITAN Xp", 12.0, None, None)),
+            Err(OLD_CARD)
+        );
+        // Turing and newer are fine, by capability or (unknown) by name.
+        assert!(plan(&card(
+            "NVIDIA GeForce RTX 2070",
+            8.0,
+            Some("572.83"),
+            Some("7.5")
+        ))
+        .is_ok());
+        assert!(plan(&card("NVIDIA GeForce RTX 3060", 12.0, None, None)).is_ok());
+    }
+
+    #[test]
+    fn setup_names_an_old_card_or_driver_in_its_heading() {
+        assert!(blocker_title(OLD_CARD).unwrap().contains("too old"));
+        assert!(blocker_title(OLD_DRIVER).unwrap().contains("driver"));
+        assert!(blocker_title(plan(&pc(Some(6.0))).unwrap_err()).is_none());
+    }
+
+    #[test]
+    fn an_old_driver_asks_for_an_update_and_is_checked_again() {
+        // Turing compiles the engine's PTX: it needs a CUDA 12.8 driver.
+        let turing = |driver| card("NVIDIA GeForce RTX 2080", 8.0, Some(driver), Some("7.5"));
+        assert_eq!(plan(&turing("566.36")), Err(OLD_DRIVER));
+        assert_eq!(plan(&turing("570.65")), Ok(GGUF_SMALL));
+        // Newer cards run its machine code on any CUDA 12 driver.
+        let ampere = |driver| card("NVIDIA GeForce RTX 3060", 12.0, Some(driver), Some("8.6"));
+        assert_eq!(plan(&ampere("566.36")), Ok(GGUF));
+        assert_eq!(plan(&ampere("528.33")), Ok(GGUF));
+        assert_eq!(plan(&ampere("527.56")), Err(OLD_DRIVER));
+        // A driver too old to report a capability is too old for CUDA 12 as well.
+        assert_eq!(
+            plan(&card("NVIDIA GeForce RTX 3070", 8.0, Some("472.12"), None)),
+            Err(OLD_DRIVER)
+        );
+        // Unknown driver (DXGI only): not judged.
+        assert!(plan(&card("NVIDIA GeForce RTX 3070", 8.0, None, None)).is_ok());
+        // The old-driver answer is one "Check again" can change.
+        let mut decision = Decision::default();
+        let start = Instant::now();
+        assert!(decision.get(start, || plan(&turing("566.36"))).is_err());
+        decision.recheck(start, plan(&turing("572.83")));
+        assert_eq!(decision.get(start, || unreachable!()), Ok(GGUF_SMALL));
     }
 
     #[test]

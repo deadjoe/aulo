@@ -388,9 +388,10 @@ pub fn report_sections(r: ReportInputs) -> Vec<Section> {
     ];
     let graphics = match (&hardware.gpu, hardware.gpu_memory_gi_b) {
         (Some(name), Some(memory)) => format!(
-            "{name}, {} of its own memory, driver {}",
+            "{name}, {} of its own memory, driver {}, compute capability {}",
             gb(memory),
-            hardware.gpu_driver.as_deref().unwrap_or("unknown")
+            hardware.gpu_driver.as_deref().unwrap_or("unknown"),
+            hardware.gpu_compute.as_deref().unwrap_or("unknown")
         ),
         (Some(name), None) => name.clone(),
         (None, _) if hardware.platform == "macos" => {
@@ -771,8 +772,10 @@ mod tests {
                 gpu: Some("NVIDIA GeForce RTX 4060".into()),
                 gpu_memory_gi_b: Some(8.0),
                 gpu_driver: Some("566.36".into()),
+                gpu_compute: Some("8.9".into()),
                 data_path: String::new(),
                 blocker: None,
+                blocker_title: None,
             },
             plan: Ok(crate::plan::Plan {
                 engine: crate::plan::Engine::Gguf,
