@@ -339,6 +339,19 @@ mod tests {
         let build = read("scripts/build_engine.py");
         assert!(build.contains(&format!("yue2_groove@v{GROOVE_VERSION}\"")));
         assert!(build.contains(&format!("YuE@yue2-v{YUE_VERSION}\"")));
+        // The hash-checked locks were made for this YuE2 and this Python.
+        let python = build
+            .lines()
+            .find_map(|l| l.strip_prefix("PYTHON = \""))
+            .and_then(|v| v.strip_suffix('"'))
+            .expect("build_engine.py names PYTHON");
+        for lock in ["darwin", "windows"] {
+            let text = read(&format!("scripts/engine-locks/{lock}.txt"));
+            assert!(
+                text.contains(&format!("Python {python}, YuE2 {YUE_VERSION}.")),
+                "scripts/engine-locks/{lock}.txt is out of date: run scripts/lock_engine.py"
+            );
+        }
         assert!(build.contains(&format!("GROOVE_VERSION = \"{GROOVE_VERSION}\"")));
         assert!(build.contains(&format!("YUE2_VERSION = \"{YUE_VERSION}\"")));
         assert!(build.contains(&format!("releases/download/v{GROOVE_VERSION}\"")));
