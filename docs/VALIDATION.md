@@ -1,5 +1,11 @@
 # Validation record
 
+## Transformers 5 in the engine — 2026-12-07
+
+- The engine locks take Transformers 5.24.1 in place of YuE2's 4.57.6 pin, Hub 1.33.0 and tokenizers 0.23.3, and leave out accelerate, which YuE2 declares but never imports; the same overrides as GROOVE (deadjoe/yue2_groove#21). `pip-audit` finds no known vulnerabilities in either lock, so `security.yml` no longer accepts any.
+- Same song on a Mac with the installed engine and with a copy changed only in these packages (official weights, MPS, same request and seed): ABC tokens, semantic tokens, latents and the audio file are byte-identical; only timing metadata differs, and stage times match within noise.
+- On CPU, a tiny YuE2 and VAE give bit-identical weights, logits, sampled tokens, latents and audio under 4.57.6 and 5.24.1, with or without accelerate. YuE2 0.1.6's own tests fail only on Hugging Face `StaticCache`/`generate()` interoperability, which GROOVE and Aulo do not use.
+
 ## Journey leftovers — 2026-12-07
 
 - Unsupported computers: the sidebar badge no longer says "Check the music models" when there is no engine plan; component test.
