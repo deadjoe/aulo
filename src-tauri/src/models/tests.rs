@@ -315,6 +315,26 @@ fn unchanged_verified_models_stay_ready_after_restart_and_changes_require_checks
 }
 
 #[test]
+fn models_a_song_found_damaged_are_checked_again_after_a_restart() {
+    // The damage kept the file's size and time, so only the record can say so.
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("models");
+    let m = catalog(fixture(b"hello world"));
+    fs::create_dir_all(root.join("YuE2-3B")).unwrap();
+    fs::write(root.join(&m.files[0].path), b"hello world").unwrap();
+    save_verified(temp.path(), &root, &m).unwrap();
+    forget_verification(temp.path());
+    let state = restore_status(temp.path(), &m);
+    assert_eq!(state.phase, "unverified");
+    assert_eq!(state.operation.as_deref(), Some("verify"));
+    assert_eq!(state.model_root.as_deref(), Some(&*root.to_string_lossy()));
+    // Nothing recorded: nothing to forget, and nothing is written.
+    let empty = tempfile::tempdir().unwrap();
+    forget_verification(empty.path());
+    assert!(!empty.path().join("models.json").exists());
+}
+
+#[test]
 fn removing_models_deletes_only_aulos_own_folder() {
     let base = tempfile::tempdir().unwrap();
     let own = base.path().join("models").join("test-v1").join("YuE2-3B");

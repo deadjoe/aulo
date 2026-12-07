@@ -100,6 +100,8 @@ function Level({
   );
 }
 
+const STARTING = "Getting the music engine ready…";
+
 export default function Composer({
   request,
   onChange,
@@ -256,7 +258,9 @@ export default function Composer({
               <textarea
                 id="style"
                 value={request.style}
-                placeholder="A hopeful indie pop song with jangly guitars and a big singalong chorus"
+                // YuE2 learned styles as short comma-separated tags, the way the
+                // examples and idea chips write them, so the hint shows that form.
+                placeholder="hopeful indie pop, jangly guitars, female vocal, big singalong chorus"
                 onChange={(e) => set({ style: e.target.value })}
               />
               <div className="chip-row">
@@ -452,7 +456,7 @@ export default function Composer({
           className="create-button"
           aria-label="Create song"
           disabled={!canCreate}
-          title={!ready ? status?.message : missing || undefined}
+          title={!ready ? (status?.message ?? STARTING) : missing || undefined}
           onClick={onCreate}
         >
           {creating ? (
@@ -464,6 +468,14 @@ export default function Composer({
         </button>
       </footer>
       {ready && missing && <p className="composer-hint">{missing}</p>}
+      {status === null && (
+        // Every launch starts the music engine once before Create can say yes. It is
+        // quick on a warm computer and can take a few minutes the first time.
+        <p className="composer-hint starting" role="status">
+          <LoaderCircle size={13} className="spin" />
+          {STARTING}
+        </p>
+      )}
       {fullScreen && (
         <FullScreenLyrics
           {...lyricsTools}

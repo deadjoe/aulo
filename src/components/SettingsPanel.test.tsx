@@ -149,6 +149,10 @@ describe("Settings › Storage", () => {
     expect(await screen.findByText("95 MB")).toBeVisible();
     expect(screen.getByText("7.8 GB")).toBeVisible();
     expect(screen.getByText(/Space is running low/)).toBeVisible();
+    // Says what removing the app leaves behind.
+    expect(
+      screen.getByText(/leaves your songs and the music models/),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Empty Trash" }));
     expect(songs.deleteSongs).not.toHaveBeenCalled();
     const confirm = screen.getByRole("alertdialog");

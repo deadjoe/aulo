@@ -2,6 +2,8 @@ mod audio;
 mod collections;
 mod drafts;
 mod engine;
+#[cfg(any(target_os = "macos", test))]
+mod install_place;
 mod models;
 mod plan;
 mod runner;
@@ -340,16 +342,20 @@ fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
     true
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 pub fn run() {
     let builder = tauri::Builder::default()
         // First: a second launch brings this window forward instead of loading a second
         // music engine (and a second copy of the model in memory).
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            show_main_window(app)
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -361,6 +367,7 @@ pub fn run() {
         .manage(models::ModelManager::default())
         .manage(engine::EngineCache::default())
         .manage(songs::SongService::default())
+        .manage(songs::LastExport::default())
         .manage(settings::SettingsStore::default())
         .manage(drafts::SavedStore::default())
         .invoke_handler(tauri::generate_handler![
@@ -395,6 +402,7 @@ pub fn run() {
             songs::song_waveform,
             songs::export_song,
             songs::reveal_song,
+            songs::reveal_export,
             share::share_song,
             settings::get_settings,
             drafts::list_saved,
@@ -408,6 +416,8 @@ pub fn run() {
             support::save_report
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            install_place::check(app.handle());
             // A download the last run did not finish continues by itself. Off the main
             // thread: finding this computer's plan can take a few seconds on Windows.
             let handle = app.handle().clone();
@@ -416,6 +426,15 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // On a Mac, closing the window leaves Aulo running, like other music apps:
+                // the song keeps playing and a song being made keeps going. The Dock icon
+                // brings the window back; ⌘Q quits.
+                #[cfg(target_os = "macos")]
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                #[cfg(not(target_os = "macos"))]
                 if ask_before_quitting(window.app_handle()) {
                     api.prevent_close();
                 }
@@ -428,8 +447,16 @@ pub fn run() {
             tauri::RunEvent::ExitRequested { api, .. } => {
                 if ask_before_quitting(app) {
                     api.prevent_exit();
+                    // The question is about this window's work; show it if it was closed.
+                    show_main_window(app);
                 }
             }
+            // A click on the Dock icon after the window was closed.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => show_main_window(app),
             // Never leave a music engine running after Aulo quits.
             tauri::RunEvent::Exit => app.state::<songs::SongService>().shutdown(),
             _ => {}

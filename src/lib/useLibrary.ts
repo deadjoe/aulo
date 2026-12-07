@@ -94,12 +94,15 @@ export function useLibrary(
     // onError is only a notification sink, so it does not restart the subscription.
   }, [enabled]);
 
-  const start = useCallback(async (request: SongRequest, workspace: string) => {
-    const song = await createSong(request, workspace);
-    arrived.current?.push(song);
-    setSongs((list) => upsert(list, song));
-    return song;
-  }, []);
+  const start = useCallback(
+    async (request: SongRequest, workspace: string, retryOf?: string) => {
+      const song = await createSong(request, workspace, retryOf);
+      arrived.current?.push(song);
+      setSongs((list) => upsert(list, song));
+      return song;
+    },
+    [],
+  );
   const remove = useCallback(
     (ids: string[]) =>
       setSongs((list) => list.filter((s) => !ids.includes(s.id))),
@@ -108,26 +111,31 @@ export function useLibrary(
   return { songs, collections, start, remove };
 }
 
-/** A short message that leaves on its own, optionally with a way to undo. */
+/** A short message that leaves on its own, optionally with one action (Undo, or
+ * Show in Finder). */
 export type Tone = "done" | "problem";
+export interface MessageAction {
+  label: string;
+  run: () => void;
+}
 
 export function useMessage() {
   const [message, setMessage] = useState("");
   const [tone, setTone] = useState<Tone>("done");
-  const [undo, setUndo] = useState<(() => void) | null>(null);
+  const [action, setAction] = useState<MessageAction | null>(null);
   useEffect(() => {
     if (!message) return;
     const timer = window.setTimeout(
       () => setMessage(""),
-      undo ? 6000 : tone === "problem" ? 8000 : 4500,
+      action ? 6000 : tone === "problem" ? 8000 : 4500,
     );
     return () => window.clearTimeout(timer);
-  }, [message, undo, tone]);
+  }, [message, action, tone]);
   const notify = useCallback(
-    (text: string, undoAction: (() => void) | null = null) => {
+    (text: string, run: (() => void) | null = null, label: string = "Undo") => {
       setMessage(text);
       setTone("done");
-      setUndo(() => undoAction);
+      setAction(run ? { label, run } : null);
     },
     [],
   );
@@ -135,8 +143,15 @@ export function useMessage() {
   const warn = useCallback((text: string) => {
     setMessage(text);
     setTone("problem");
-    setUndo(null);
+    setAction(null);
   }, []);
   const dismiss = useCallback(() => setMessage(""), []);
-  return { message, tone, undo: message ? undo : null, notify, warn, dismiss };
+  return {
+    message,
+    tone,
+    action: message ? action : null,
+    notify,
+    warn,
+    dismiss,
+  };
 }

@@ -141,6 +141,30 @@ fn a_failure_without_a_song_belongs_to_the_song_in_the_engine() {
 }
 
 #[test]
+fn try_again_replaces_only_attempts_that_did_not_finish() {
+    for state in [
+        SongState::Failed,
+        SongState::Cancelled,
+        SongState::Interrupted,
+    ] {
+        assert!(replaced_by_retry(&work("a", state)));
+    }
+    for state in [SongState::Queued, SongState::Running, SongState::Completed] {
+        assert!(!replaced_by_retry(&work("a", state)));
+    }
+    let mut trashed = work("a", SongState::Failed);
+    trashed.trashed_ms = Some(1);
+    assert!(!replaced_by_retry(&trashed));
+}
+
+#[test]
+fn downloads_say_which_folder_they_went_to() {
+    let file = Path::new("/Users/me/Downloads/Sunday.mp3");
+    assert_eq!(saved_folder_name(file).as_deref(), Some("Downloads"));
+    assert_eq!(saved_folder_name(Path::new("/Sunday.mp3")), None);
+}
+
+#[test]
 fn ids_are_random_lowercase_hex() {
     let id = new_id();
     assert!(valid_id(&id));

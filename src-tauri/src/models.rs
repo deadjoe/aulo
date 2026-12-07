@@ -533,7 +533,13 @@ pub fn report_lines(app: &tauri::AppHandle, manager: &ModelManager) -> Vec<(Stri
 
 /// A song found the music models damaged: they must be checked again before the next
 /// song, which Settings › Music models offers.
-pub fn needs_checking(manager: &ModelManager) {
+pub fn needs_checking(app: &tauri::AppHandle) {
+    // On disk too: a damaged file can keep its size and modification time (a silent disk
+    // error), and Aulo would otherwise call it checked again after a restart.
+    if let Ok(base) = base_path(app) {
+        forget_verification(&base);
+    }
+    let manager = app.state::<ModelManager>();
     manager.update(|s| {
         if s.models_verified {
             s.models_verified = false;
@@ -560,6 +566,19 @@ pub async fn model_status(app: tauri::AppHandle) -> Result<SetupStatus, String> 
     .await
     .map_err(|e| e.to_string())?
 }
+/// Keep which models were chosen but not that they passed their check.
+fn forget_verification(base: &Path) {
+    let Ok(bytes) = fs::read(base.join("models.json")) else {
+        return;
+    };
+    let Ok(saved) = serde_json::from_slice::<SavedModels>(&bytes) else {
+        return;
+    };
+    if !saved.verified_files.is_empty() {
+        let _ = write_selection(base, &saved.model_root, &saved.manifest_id, Vec::new());
+    }
+}
+
 fn restore_status(base: &Path, m: &Manifest) -> SetupStatus {
     let mut s = SetupStatus::initial(m.total());
     if let Ok(bytes) = fs::read(base.join("models.json")) {

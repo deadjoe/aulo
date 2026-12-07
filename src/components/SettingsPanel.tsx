@@ -237,6 +237,14 @@ function CreatingSection({
   );
 }
 
+// Removing the app doesn't take its data along: on a Mac nothing does, and Windows only
+// when its uninstaller is told to. Several GB of music models would otherwise stay
+// behind without the person knowing.
+const UNINSTALL_NOTE =
+  typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
+    ? "When you uninstall Aulo, choose to delete its app data to remove your songs and the music models too."
+    : "Moving Aulo to the Trash leaves your songs and the music models on this Mac. To free that space, remove the music models and empty Aulo’s Trash first.";
+
 function StorageSection({
   settings,
   onChange,
@@ -359,6 +367,7 @@ function StorageSection({
           {usage?.freeBytes != null ? formatSize(usage.freeBytes) : ""}
         </span>
       </Row>
+      <p className="settings-note">{UNINSTALL_NOTE}</p>
     </>
   );
 }
