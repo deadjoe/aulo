@@ -63,6 +63,23 @@ export function lengthNote(lyrics: string, maxSeconds: number | undefined) {
   return `Songs can be up to about ${minutes} minutes on this computer. These lyrics may be cut off at the end.`;
 }
 
+/** The longest style and lyrics one song takes, as Aulo's engine counts them. */
+export const MAX_STYLE_CHARS = 1000;
+export const MAX_LYRICS_CHARS = 16000;
+
+/** Characters as Aulo's engine counts them, so an emoji is one, not two. */
+const characters = (text: string) => [...text].length;
+
+/** What to shorten before this song can start, or null when it fits. */
+export function tooLong(request: SongRequest): string | null {
+  const style = characters(request.style);
+  if (style > MAX_STYLE_CHARS)
+    return `Shorten the style description to ${MAX_STYLE_CHARS.toLocaleString("en-US")} characters (now ${style.toLocaleString("en-US")}).`;
+  if (!request.instrumental && characters(request.lyrics) > MAX_LYRICS_CHARS)
+    return `Shorten the lyrics to ${MAX_LYRICS_CHARS.toLocaleString("en-US")} characters.`;
+  return null;
+}
+
 export function addSection(lyrics: string, section: string): string {
   const tag = `[${section}]\n`;
   if (!lyrics.trim()) return tag;

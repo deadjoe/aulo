@@ -25,7 +25,15 @@ import traceback
 PROTOCOL_VERSION = 3
 GROOVE_VERSION = "1.0.10"
 YUE_VERSION = "0.1.6"
-MAX_REQUEST_BYTES = 65536
+# One generate line at its longest (every lyric character escaped to six bytes, long
+# folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).
+MAX_REQUEST_BYTES = 262144
+# The longest style and lyrics a song takes, in characters; Aulo refuses longer ones
+# before they reach the engine (songs.rs).
+MAX_STYLE_CHARS = 1000
+MAX_LYRICS_CHARS = 16000
+# A request ends with its work identifier, since Aulo writes the keys in order.
+TRAILING_WORK_ID = re.compile(rb'"workId":"([0-9a-f]{32})"}\s*$')
 HEARTBEAT_TOKENS = 100  # liveness for the host watchdog during long token stages
 WORK_ID = re.compile(r"^[0-9a-f]{32}$")
 MAX_PENDING_CANCELS = 64
@@ -241,7 +249,8 @@ def validate_command(command):
         raise ValueError("Unexpected generation fields.")
     for key in ("style", "lyrics"):
         value = command.get(key, "")
-        if not isinstance(value, str) or (key == "lyrics" and len(value) > 16000):
+        limit = MAX_LYRICS_CHARS if key == "lyrics" else MAX_STYLE_CHARS
+        if not isinstance(value, str) or len(value) > limit:
             raise ValueError(f"Invalid {key}.")
     if not isinstance(command.get("instrumental", False), bool):
         raise ValueError("Invalid instrumental choice.")
@@ -436,7 +445,15 @@ class Commands:
                 if not raw:
                     break
                 if len(raw) > MAX_REQUEST_BYTES:
-                    self.queue.put(("invalid", None))
+                    # Skip the rest of the line, or it would be read as more requests.
+                    tail = raw[-128:]
+                    while not tail.endswith(b"\n"):
+                        more = stream.readline(MAX_REQUEST_BYTES + 1)
+                        if not more:
+                            break
+                        tail = (tail + more)[-128:]
+                    match = TRAILING_WORK_ID.search(tail)
+                    self.queue.put(("invalid", match.group(1).decode() if match else None))
                     continue
                 try:
                     command = json.loads(raw)

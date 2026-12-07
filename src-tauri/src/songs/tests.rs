@@ -73,12 +73,71 @@ fn requests_need_a_sound_and_words_or_an_instrumental() {
 #[test]
 fn long_styles_are_accepted_without_truncation() {
     let mut r = request();
-    r.style = "warm piano, ".repeat(200);
+    r.style = "warm piano, ".repeat(80);
     assert!(r.validate().is_ok());
     let command = generate_command(ID, &r, 42, Path::new("/models"), Path::new("/output"));
     assert_eq!(command["style"].as_str(), Some(r.style.as_str()));
     r.lyrics = "x".repeat(16_001);
     assert!(r.validate().is_err());
+}
+
+#[test]
+fn styles_past_the_limit_are_refused_and_counted_in_characters() {
+    let mut r = request();
+    r.style = "🎸".repeat(MAX_STYLE_CHARS);
+    assert!(r.validate().is_ok());
+    r.style.push('a');
+    assert_eq!(
+        r.validate().unwrap_err(),
+        "Keep the style description under 1000 characters."
+    );
+}
+
+#[test]
+fn the_longest_request_fits_in_one_engine_line() {
+    // Every character at its widest: a control character is six bytes once escaped.
+    let mut r = request();
+    r.style = "\u{1f}".repeat(MAX_STYLE_CHARS);
+    r.lyrics = "\u{1f}".repeat(MAX_LYRICS_CHARS);
+    assert!(r.validate().is_ok());
+    // A backslash is escaped to two bytes; Windows folders are full of them.
+    let long = "\\".repeat(4096);
+    let command = generate_command(ID, &r, 42, Path::new(&long), Path::new(&long));
+    let line = serde_json::to_string(&command).unwrap();
+    let bridge =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime/bridge.py"))
+            .unwrap();
+    let limit: usize = bridge
+        .lines()
+        .find_map(|l| l.strip_prefix("MAX_REQUEST_BYTES = "))
+        .and_then(|v| v.replace('_', "").parse().ok())
+        .expect("bridge.py names MAX_REQUEST_BYTES");
+    assert!(
+        line.len() < limit,
+        "{} bytes and a newline > {limit}",
+        line.len()
+    );
+    assert!(bridge.contains(&format!("MAX_STYLE_CHARS = {MAX_STYLE_CHARS}")));
+    assert!(bridge.contains(&format!("MAX_LYRICS_CHARS = {MAX_LYRICS_CHARS}")));
+}
+
+#[test]
+fn a_failure_without_a_song_belongs_to_the_song_in_the_engine() {
+    let event = |json: &str| serde_json::from_str::<EngineEvent>(json).unwrap();
+    let ours =
+        format!(r#"{{"protocolVersion":3,"event":"progress","workId":"{ID}","stage":"writing"}}"#);
+    assert!(concerns(&event(&ours), ID));
+    let other =
+        r#"{"protocolVersion":3,"event":"failed","workId":"fedcba9876543210fedcba9876543210"}"#;
+    assert!(!concerns(&event(other), ID));
+    assert!(concerns(
+        &event(r#"{"protocolVersion":3,"event":"failed","message":"rejected"}"#),
+        ID
+    ));
+    assert!(!concerns(
+        &event(r#"{"protocolVersion":3,"event":"progress"}"#),
+        ID
+    ));
 }
 
 #[test]

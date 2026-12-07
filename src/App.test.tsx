@@ -293,6 +293,43 @@ describe("readiness", () => {
       vi.useRealTimers();
     }
   });
+  it("keeps one status check at a time while a slow first check runs", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let finish: (status: songs.CreationStatus) => void = () => undefined;
+      vi.mocked(songs.creationStatus).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      vi.mocked(songs.creationStatus).mockResolvedValue({
+        ready: false,
+        blocker: "models",
+        message: "Finish preparing the music models to start creating.",
+      });
+      render(<App />);
+      await waitFor(() =>
+        expect(songs.creationStatus).toHaveBeenCalledTimes(1),
+      );
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(songs.creationStatus).toHaveBeenCalledTimes(1);
+      finish({
+        ready: false,
+        blocker: "models",
+        message: "Finish preparing the music models to start creating.",
+      });
+      // The checks asked for meanwhile run once, after the first one answers.
+      await waitFor(() =>
+        expect(songs.creationStatus).toHaveBeenCalledTimes(2),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      expect(songs.creationStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("library", () => {

@@ -21,6 +21,7 @@ import {
   lengthNote,
   SECTIONS,
   styleIdeas,
+  tooLong,
 } from "../lib/composer";
 import type { CreationStatus, SongRequest, Vocal } from "../lib/songs";
 
@@ -148,7 +149,7 @@ export default function Composer({
     ? "Describe the sound you want."
     : !request.instrumental && !request.lyrics.trim()
       ? "Add lyrics, or switch on Instrumental."
-      : "";
+      : (tooLong(request) ?? "");
   const ready = status?.ready === true;
   const [example, setExample] = useState<number | null>(null);
   const canCreate = ready && !missing && !creating;
