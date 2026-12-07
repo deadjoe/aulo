@@ -30,13 +30,16 @@ GROOVE_VERSION = "1.0.10"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
-# for the MPS attention fix; other platforms keep upstream's CUDA build pin.
+# for the MPS attention fix. Windows runs no PyTorch model (only the GGUF engine;
+# Torch just answers device questions there), so it takes the same validated 2.14.1
+# instead of upstream's 2.10.0, which has known vulnerabilities (CVE-2025-3000,
+# CVE-2026-4538).
 OVERRIDES = {
     "darwin": ["torch==2.14.1", "huggingface-hub==0.36.2", "soundfile==0.14.0",
                "safetensors==0.8.0"],
     # Windows runs only the GGUF engine (yue2.cpp brings its own CUDA), so PyPI's
     # CPU-only Torch is all it needs: about 2.5 GB less than a CUDA build.
-    "other": ["torch==2.10.0", "huggingface-hub==0.36.2", "soundfile==0.14.0",
+    "other": ["torch==2.14.1", "huggingface-hub==0.36.2", "soundfile==0.14.0",
               "safetensors==0.8.0"],
 }
 # Small, pure-Python: the GGUF engine converts checkpoints with it.

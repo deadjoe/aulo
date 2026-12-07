@@ -278,7 +278,7 @@ fn models_home_for(own: &Path, windows: bool, program_data: Option<PathBuf>) -> 
         .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
     // One folder per account, named after its own data folder so it never changes.
     let digest = Sha256::digest(own.to_string_lossy().as_bytes());
-    let account: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    let account = hex(&digest[..8]);
     shared.join("Aulo").join(account).join("models")
 }
 
@@ -304,6 +304,10 @@ fn unreadable_on_windows(folder: &Path) -> bool {
 }
 fn base_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     crate::data_dir(app)
+}
+/// Lowercase hex, as the manifests write SHA-256 digests.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 fn ensure_not_symlink(path: &Path) -> Result<(), String> {
     for ancestor in path.ancestors() {
@@ -974,7 +978,7 @@ fn verify_file(
         read += n as u64;
         manager.update(|s| s.completed_bytes = base + read.min(expected.bytes));
     }
-    Ok(read == metadata.len() && format!("{:x}", hash.finalize()) == expected.sha256)
+    Ok(read == metadata.len() && hex(&hash.finalize()) == expected.sha256)
 }
 fn prepare_downloads(
     client: &Client,

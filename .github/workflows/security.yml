@@ -1,0 +1,68 @@
+name: Security audit
+
+# Known vulnerabilities in everything Aulo ships: the Rust app, the web front end and
+# the music engine's locked Python packages. Runs on every change and once a week, so
+# an advisory published after a release still turns this red.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Fails on vulnerabilities; unmaintained or unsound notes are reported only.
+      - run: cargo install cargo-audit --locked --version 0.23.0
+      - run: cargo audit --file src-tauri/Cargo.lock
+
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm audit --audit-level=low
+
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: false
+      # Accepted, and why (2026-12-07). YuE2 pins transformers 4.57.6 and accelerate
+      # 1.13.0 exactly, and GROOVE validates that pair; moving to transformers 5 is
+      # an upstream change. None of these paths runs in Aulo: it loads only model
+      # files it pinned by SHA-256, never remote code, configs or checkpoints from
+      # anyone else, and it does no training, conversion of X-CLIP checkpoints,
+      # custom generate modules or tokenizer saving.
+      #   PYSEC-2026-3804  accelerate: sharded checkpoint index path traversal
+      #   PYSEC-2025-217   transformers: X-CLIP checkpoint conversion
+      #   PYSEC-2026-2288  transformers: Trainer RNG state torch.load
+      #   PYSEC-2026-2289  transformers: config.json attention implementation from a hub repo
+      #   PYSEC-2026-2290  transformers: LightGlue remote code
+      #   PYSEC-2026-3929  transformers: chat_template keys on save_pretrained
+      #   PYSEC-2026-4174  transformers: load_custom_generate
+      - name: Audit the engine locks
+        run: |
+          for lock in scripts/engine-locks/*.txt; do
+            echo "== $lock"
+            uvx pip-audit==2.10.1 -r "$lock" --no-deps --disable-pip --progress-spinner off \
+              --ignore-vuln PYSEC-2026-3804 \
+              --ignore-vuln PYSEC-2025-217 \
+              --ignore-vuln PYSEC-2026-2288 \
+              --ignore-vuln PYSEC-2026-2289 \
+              --ignore-vuln PYSEC-2026-2290 \
+              --ignore-vuln PYSEC-2026-3929 \
+              --ignore-vuln PYSEC-2026-4174
+          done

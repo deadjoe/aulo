@@ -6,7 +6,7 @@ fn fixture(bytes: &[u8]) -> ModelFile {
         path: "YuE2-3B/model.safetensors".into(),
         url: "https://huggingface.co/m-a-p/test/resolve/pinned/model".into(),
         bytes: bytes.len() as u64,
-        sha256: format!("{:x}", Sha256::digest(bytes)),
+        sha256: hex(&Sha256::digest(bytes)),
     }
 }
 fn catalog(file: ModelFile) -> Manifest {
@@ -52,6 +52,14 @@ fn client() -> Client {
         .timeout(Duration::from_secs(3))
         .build()
         .unwrap()
+}
+
+#[test]
+fn digests_are_written_as_the_manifests_write_them() {
+    assert_eq!(
+        hex(&Sha256::digest(b"abc")),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
 }
 
 #[test]
