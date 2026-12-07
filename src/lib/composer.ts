@@ -45,7 +45,8 @@ export function addStyle(style: string, idea: string): string {
 }
 
 export const SECTIONS = ["Verse", "Chorus", "Bridge", "Outro"] as const;
-/** A rough time for lyrics: sung lines take about 4.5 s each, with breaks between parts. */
+/** A rough time for lyrics: sung lines take about 4.5 s each, with breaks between parts.
+ * Aulo's song service estimates the same way (songs.rs, estimated_seconds). */
 export function estimatedSeconds(lyrics: string): number {
   const lines = lyrics.split("\n").map((l) => l.trim());
   const sung = lines.filter((l) => l && !l.startsWith("[")).length;

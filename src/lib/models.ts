@@ -2,6 +2,10 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 export interface ModelPlan {
   label: string;
   totalBytes: number;
+  /** What still has to be downloaded: less what is already here or carried over. */
+  downloadBytes: number;
+  /** An older set of music models is here, and this download replaces it. */
+  replacesOlder: boolean;
   requiredFreeBytes: number;
   freeBytes: number | null;
   destination: string;

@@ -251,10 +251,17 @@ export default function ModelsPanel() {
                     : "If that folder is gone, Aulo can download its own copy instead."}
                 </p>
               )}
+              {plan.replacesOlder && !retryVerify && (
+                <p className="helper">
+                  This version of Aulo uses updated music models. Files that
+                  haven’t changed are kept and only the rest is downloaded. The
+                  older copy is then removed, so only one set takes up space.
+                </p>
+              )}
               <dl>
                 <div>
                   <dt>Download size</dt>
-                  <dd>{formatBytes(plan.totalBytes)}</dd>
+                  <dd>{formatBytes(plan.downloadBytes)}</dd>
                 </div>
                 <div>
                   <dt>Free space needed</dt>

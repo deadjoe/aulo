@@ -146,6 +146,70 @@ pub fn typical_run_ms(works: &[Work]) -> Option<u64> {
     runs.get(runs.len() / 2).copied()
 }
 
+/// A rough length for lyrics, as Create estimates it (src/lib/composer.ts): sung lines
+/// take about 4.5 s each, with breaks between parts.
+pub fn estimated_seconds(lyrics: &str) -> f64 {
+    let (mut sung, mut parts) = (0u32, 0u32);
+    for line in lyrics.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if line.starts_with('[') {
+            parts += 1;
+        } else {
+            sung += 1;
+        }
+    }
+    f64::from(sung) * 4.5 + f64::from(parts) * 6.0
+}
+
+fn median(mut values: Vec<f64>) -> Option<f64> {
+    values.retain(|v| v.is_finite() && *v > 0.0);
+    values.sort_unstable_by(f64::total_cmp);
+    values.get(values.len() / 2).copied()
+}
+
+/// How long this song should take here: how fast this computer made its last songs
+/// (time per second of music) times how long this song should come out. A song is as
+/// long as its lyrics, as the last songs with lyrics measured them against the rough
+/// estimate; an instrumental is as long as the last ones were. Falls back to the usual
+/// time when there is no measure yet.
+pub fn expected_run_ms(
+    works: &[Work],
+    request: &SongRequest,
+    max_song_seconds: Option<u32>,
+) -> Option<u64> {
+    let mut done: Vec<&Work> = works
+        .iter()
+        .filter(|w| run_ms(w).is_some() && w.duration.is_some_and(|d| d > 0.0))
+        .collect();
+    done.sort_unstable_by_key(|w| std::cmp::Reverse(w.finished_ms));
+    let pace = median(
+        done.iter()
+            .take(5)
+            .filter_map(|w| Some(run_ms(w)? as f64 / w.duration?))
+            .collect(),
+    );
+    let alike = |instrumental: bool| {
+        done.iter()
+            .filter(move |w| w.request.instrumental == instrumental)
+            .take(5)
+    };
+    let length = if request.instrumental {
+        median(alike(true).filter_map(|w| w.duration).collect())
+    } else {
+        let fit = median(
+            alike(false)
+                .filter_map(|w| Some(w.duration? / estimated_seconds(&w.request.lyrics)))
+                .collect(),
+        )
+        .unwrap_or(1.0);
+        let longest = max_song_seconds.map_or(f64::MAX, f64::from);
+        Some((estimated_seconds(&request.lyrics) * fit).min(longest))
+    };
+    match (pace, length) {
+        (Some(pace), Some(length)) if length > 0.0 => Some((pace * length).round() as u64),
+        _ => typical_run_ms(works),
+    }
+}
+
 /// What to tell people when a song fails, by reason: the music engine's own reasons
 /// (`runtime/bridge.py`, `FAILURE_PATTERNS`) and the song service's.
 pub fn failure_message(reason: &str) -> &'static str {
@@ -684,6 +748,8 @@ impl SongService {
         let root = base.join("library");
         let model_root = models::verified_root(app, &app.state::<models::ModelManager>())
             .ok_or("models_unverified")?;
+        // Looked at before the song list is held: finding the plan may look at the GPU.
+        let longest = crate::plan::current().ok().map(|p| p.max_song_seconds());
         let (request, seed, expected) = {
             let state = self.0 .0.held();
             let work = state.works.iter().find(|w| w.id == id).ok_or("unknown")?;
@@ -693,7 +759,7 @@ impl SongService {
             (
                 work.request.clone(),
                 work.seed.unwrap_or_else(new_seed),
-                typical_run_ms(&state.works),
+                expected_run_ms(&state.works, &work.request, longest),
             )
         };
         self.update(app, id, true, |work| {

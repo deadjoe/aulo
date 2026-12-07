@@ -282,6 +282,22 @@ fn models_home_for(own: &Path, windows: bool, program_data: Option<PathBuf>) -> 
     shared.join("Aulo").join(account).join("models")
 }
 
+/// Where the Windows uninstaller looks for models kept outside Aulo's data folder
+/// (`src-tauri/windows/hooks.nsh`).
+pub const MODELS_HOME_NOTE: &str = "models-home.txt";
+
+/// Tell the uninstaller where the models live when that is not Aulo's own data folder,
+/// which it deletes anyway; the note goes with that folder. Best effort.
+pub fn note_models_home(base: &Path) {
+    let home = models_home(base);
+    let note = base.join(MODELS_HOME_NOTE);
+    if home == base.join("models") {
+        let _ = fs::remove_file(note);
+    } else if fs::create_dir_all(base).is_ok() {
+        let _ = fs::write(note, home.to_string_lossy().as_bytes());
+    }
+}
+
 /// yue2.cpp cannot open a folder like this on Windows (see `models_home`).
 fn unreadable_on_windows(folder: &Path) -> bool {
     cfg!(windows) && !folder.to_string_lossy().is_ascii()
@@ -320,6 +336,11 @@ fn lock_storage(base: &Path) -> Result<File, String> {
 pub struct ModelPlan {
     pub label: String,
     pub total_bytes: u64,
+    /// What still has to come over the network: the set less what is already here,
+    /// whole or in part, and less what an earlier set hands over.
+    pub download_bytes: u64,
+    /// An earlier set of models is here and this download replaces it.
+    pub replaces_older: bool,
     pub required_free_bytes: u64,
     pub free_bytes: Option<u64>,
     pub destination: String,
@@ -333,28 +354,16 @@ pub async fn model_plan(app: tauri::AppHandle) -> Result<ModelPlan, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let m = manifest()?;
         let root = managed_root(&base, &m);
-        let existing: u64 = m
-            .files
-            .iter()
-            .map(|f| {
-                let complete = fs::metadata(root.join(&f.path))
-                    .ok()
-                    .filter(|x| x.is_file() && x.len() == f.bytes)
-                    .map_or(0, |x| x.len());
-                if complete > 0 {
-                    complete
-                } else {
-                    fs::metadata(partial_path(&root, f))
-                        .ok()
-                        .map_or(0, |x| x.len().min(f.bytes))
-                }
-            })
-            .sum();
+        let space = space_for(&base, &root, &m);
+        let download = m.total().saturating_sub(space.present + space.reused);
         let nearest = base.ancestors().find(|p| p.exists());
         Ok(ModelPlan {
             label: m.label.clone(),
             total_bytes: m.total(),
-            required_free_bytes: m.total().saturating_sub(existing) + RESERVE,
+            download_bytes: download,
+            replaces_older: space.older,
+            // The earlier set goes before the download starts, so its space counts.
+            required_free_bytes: download.saturating_sub(space.freed) + RESERVE,
             free_bytes: nearest.and_then(|p| fs2::available_space(p).ok()),
             destination: root.to_string_lossy().into_owned(),
             license: m.license,
@@ -365,6 +374,59 @@ pub async fn model_plan(app: tauri::AppHandle) -> Result<ModelPlan, String> {
     .await
     .map_err(|e| e.to_string())?
 }
+/// What a download of `m` into `root` finds on disk.
+#[derive(Debug, Default, PartialEq)]
+struct Space {
+    /// Bytes of `m` already in `root`: whole files, and downloads left part way.
+    present: u64,
+    /// Bytes an earlier set hands over unchanged ([`adopt_previous`]).
+    reused: u64,
+    /// Bytes of earlier sets deleted before the download starts.
+    freed: u64,
+    /// Whether there is an earlier set at all.
+    older: bool,
+}
+
+fn space_for(base: &Path, root: &Path, m: &Manifest) -> Space {
+    let previous = previous_sets(base, root);
+    let mut space = Space {
+        older: !previous.is_empty(),
+        ..Space::default()
+    };
+    for f in &m.files {
+        let whole = |folder: &Path| {
+            fs::symlink_metadata(folder.join(&f.path))
+                .is_ok_and(|x| x.is_file() && x.len() == f.bytes)
+        };
+        if whole(root) {
+            space.present += f.bytes;
+        } else if !root.join(&f.path).exists() && previous.iter().any(|old| whole(old)) {
+            space.reused += f.bytes;
+        } else {
+            space.present +=
+                fs::metadata(partial_path(root, f)).map_or(0, |x| x.len().min(f.bytes));
+        }
+    }
+    let earlier: u64 = previous
+        .iter()
+        .map(|p| crate::support::folder_bytes(p))
+        .sum();
+    space.freed = earlier.saturating_sub(space.reused);
+    space
+}
+
+/// Earlier model sets in Aulo's own folder: what [`adopt_previous`] takes files from.
+fn previous_sets(base: &Path, root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(models_home(base)) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|old| old != root && fs::symlink_metadata(old).is_ok_and(|meta| meta.is_dir()))
+        .collect()
+}
+
 /// The verified model folder, if model preparation has completed for this manifest.
 pub fn verified_root(app: &tauri::AppHandle, manager: &ModelManager) -> Option<PathBuf> {
     let mut state = manager.0.status.held();
@@ -561,7 +623,11 @@ fn resumes_by_itself(base: &Path, m: &Manifest) -> bool {
 
 /// At start: continue a download that Aulo's last run did not finish.
 pub fn resume_unfinished(app: &tauri::AppHandle) {
-    let (Ok(base), Ok(m)) = (base_path(app), manifest()) else {
+    let Ok(base) = base_path(app) else {
+        return;
+    };
+    note_models_home(&base);
+    let Ok(m) = manifest() else {
         return;
     };
     if !resumes_by_itself(&base, &m) {
@@ -620,6 +686,7 @@ fn start_download(app: &tauri::AppHandle, manager: &ModelManager) -> Result<(), 
     let m = manifest()?;
     let base = base_path(app)?;
     let root = managed_root(&base, &m);
+    note_models_home(&base);
     ensure_not_symlink(&base)?;
     ensure_not_symlink(&root)?;
     manager.begin(&root, m.total())?;
@@ -745,24 +812,17 @@ pub async fn replaced_bytes(app: tauri::AppHandle, folder: String) -> Result<u64
 /// over, then every earlier folder is deleted. Only what changed is downloaded again,
 /// and there is never a second set of weights. Moved files are checked like any other.
 fn adopt_previous(base: &Path, root: &Path, m: &Manifest) -> Result<(), String> {
-    if let Ok(entries) = fs::read_dir(models_home(base)) {
-        for entry in entries.flatten() {
-            let old = entry.path();
-            let is_dir = fs::symlink_metadata(&old).is_ok_and(|meta| meta.is_dir());
-            if old == root || !is_dir {
-                continue;
-            }
-            for file in &m.files {
-                let (from, to) = (old.join(&file.path), root.join(&file.path));
-                let same_size = fs::symlink_metadata(&from)
-                    .is_ok_and(|meta| meta.is_file() && meta.len() == file.bytes);
-                if same_size && !to.exists() {
-                    if let Some(parent) = to.parent() {
-                        fs::create_dir_all(parent).map_err(io_error)?;
-                    }
-                    // Best effort: a file that cannot be moved is downloaded instead.
-                    let _ = fs::rename(&from, &to);
+    for old in previous_sets(base, root) {
+        for file in &m.files {
+            let (from, to) = (old.join(&file.path), root.join(&file.path));
+            let same_size = fs::symlink_metadata(&from)
+                .is_ok_and(|meta| meta.is_file() && meta.len() == file.bytes);
+            if same_size && !to.exists() {
+                if let Some(parent) = to.parent() {
+                    fs::create_dir_all(parent).map_err(io_error)?;
                 }
+                // Best effort: a file that cannot be moved is downloaded instead.
+                let _ = fs::rename(&from, &to);
             }
         }
     }
