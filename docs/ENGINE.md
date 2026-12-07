@@ -46,12 +46,12 @@ The engine reports real stages (preparing, writing, performing, rendering, mixin
 
 Aulo decides the engine from the hardware, never from a person's choice (`src-tauri/src/plan.rs`). The rule is evaluated the same way on every start, since a computer's hardware does not change:
 
-| Computer                               | Engine                                                                                              |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Mac, Apple silicon, 16 GB or more      | PyTorch on MPS (GROOVE's reference engine)                                                          |
-| Mac, Apple silicon, 8–15 GB            | GGUF Q8_0 on Metal; 8 GB machines get GROOVE's 12 288-token context (songs up to about 4.9 minutes) |
-| Windows, NVIDIA card with 8 GB or more | GGUF Q8_0 on CUDA, the same small context on 8 GB cards; Windows uses only this engine              |
-| Anything else                          | Not supported, said plainly in setup                                                                |
+| Computer                                                                           | Engine                                                                                              |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Mac, Apple silicon, 16 GB or more                                                  | PyTorch on MPS (GROOVE's reference engine)                                                          |
+| Mac, Apple silicon, 8–15 GB                                                        | GGUF Q8_0 on Metal; 8 GB machines get GROOVE's 12 288-token context (songs up to about 4.9 minutes) |
+| Windows, NVIDIA RTX 20 series or newer (compute capability 7.5+) with 8 GB or more | GGUF Q8_0 on CUDA, the same small context on 8 GB cards; Windows uses only this engine              |
+| Anything else                                                                      | Not supported, said plainly in setup                                                                |
 
 The bridge receives the plan as `AULO_ENGINE` (and `YUE2_GROOVE_GGUF_MAX_SEQ` for the small context) and runs exactly that engine; if the GGUF binaries are missing it reports a damaged install rather than switching engines. Without a plan (development) it falls back to GROOVE's `BACKEND=auto`. Development builds can force an engine with `AULO_FORCE_ENGINE=gguf|torch`.
 
@@ -63,7 +63,9 @@ The GGUF engine's binaries are GROOVE's pinned yue2.cpp release (`e8b39f7`), fet
 
 A computer without a plan gets no manifest at all: setup shows why it cannot make songs and offers neither a download nor a folder to check, because either could be the wrong set. When a manifest changes (an update to new models), files the new manifest lists at the same place and size are moved over from the earlier folder under `<app-data>/models/` and checked again, only the rest is downloaded, and the earlier folder is deleted. Choosing a folder of one's own also deletes Aulo's downloaded copy once the chosen folder is verified. A folder the person chose is never changed.
 
-On Windows, the graphics card, its own memory and the driver version come from `nvidia-smi`, which every NVIDIA driver installs (also looked for in its older install folder); if it cannot be run, DXGI, which is part of Windows, answers instead (without the driver version).
+On Windows, the graphics card, its own memory, the driver version and the compute capability come from `nvidia-smi`, which every NVIDIA driver installs (also looked for in its older install folder; drivers too old to report `compute_cap` are asked again without it); if it cannot be run, DXGI, which is part of Windows, answers instead (without the driver version or capability).
+
+**Cards and drivers the GGUF engine can run on.** GROOVE's yue2.cpp release is built with CUDA 12.8 for compute capability 8.0, 8.6, 8.9, 9.0 and 12.0 machine code plus 7.5 PTX (checked in the shipped `ggml-cuda.dll`). Cards older than Turing (GTX 10 series, TITAN X/Xp, TITAN V) have nothing they can run, and yue2.cpp picks CUDA over Vulkan, so the plan refuses them before any download; without a reported capability, GeForce GTX (except GTX 16, Turing) and TITAN X names count as too old. Turing compiles the PTX on first use and needs a CUDA 12.8 driver (Windows 570.65 or later); newer cards run the machine code on any CUDA 12 driver (528.33 or later, minor version compatibility). An older driver gets an update request that Check again re-reads; an unknown driver is not judged.
 
 **Song length.** GROOVE's song budget is 9 000 semantic tokens at 25 per second, about six minutes; with the small context it leaves about 4.9 minutes, and longer lyrics are cut off at the limit. `creation_status` reports the limit (`maxSongSeconds`), and Create notes under the lyrics when they may run past it. The note uses a rough estimate (about 4.5 s per sung line), not the tokenizer.
 

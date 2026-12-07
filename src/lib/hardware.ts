@@ -11,6 +11,8 @@ export interface Hardware {
   dataPath: string;
   /** Why this computer cannot make songs, from the native engine plan. */
   blocker?: string | null;
+  /** Setup's heading for `blocker` (an old graphics card or driver), when it has its own. */
+  blockerTitle?: string | null;
 }
 export interface Assessment {
   status: "candidate" | "limited" | "unsupported" | "unknown";
@@ -45,9 +47,11 @@ export function assessHardware(h: Hardware | null): Assessment {
     if (pc || mac)
       return {
         status: "limited",
-        title: pc
-          ? "This graphics card has too little memory"
-          : "This Mac has less memory than Aulo needs",
+        title:
+          h.blockerTitle ??
+          (pc
+            ? "This graphics card has too little memory"
+            : "This Mac has less memory than Aulo needs"),
         description: lookAround,
         profile: null,
       };

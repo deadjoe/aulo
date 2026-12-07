@@ -28,10 +28,14 @@ pub(crate) struct Hardware {
     pub(crate) gpu_memory_gi_b: Option<f64>,
     /// The NVIDIA driver's version, when `nvidia-smi` could tell.
     pub(crate) gpu_driver: Option<String>,
+    /// The card's CUDA compute capability, such as "8.6", when the driver reports it.
+    pub(crate) gpu_compute: Option<String>,
     pub(crate) data_path: String,
     /// Why this computer cannot make songs (`plan::plan`), filled in for setup only, so
     /// the interface never keeps its own copy of the hardware rule.
     pub(crate) blocker: Option<&'static str>,
+    /// Setup's heading for `blocker`, when it needs its own.
+    pub(crate) blocker_title: Option<&'static str>,
 }
 
 /// The format of the files Aulo keeps (song records, collections, settings, saved
@@ -80,6 +84,7 @@ struct Nvidia {
     name: Option<String>,
     memory_gi_b: Option<f64>,
     driver: Option<String>,
+    compute: Option<String>,
 }
 
 /// The NVIDIA card and its own memory (VRAM, not the computer's memory). `nvidia-smi`
@@ -91,7 +96,14 @@ fn nvidia_gpu() -> Nvidia {
         std::path::PathBuf::from("nvidia-smi"),
         std::path::PathBuf::from(r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"),
     ];
-    if let Some(found) = smi.iter().find_map(|program| nvidia_smi(program)) {
+    // compute_cap is a newer query field; a driver too old to know it fails the whole
+    // query, so ask again without it to still learn the card and its driver.
+    let found = smi.iter().find_map(|program| {
+        nvidia_smi(program, true)
+            .and_then(|text| parse_nvidia_smi(&text, true))
+            .or_else(|| nvidia_smi(program, false).and_then(|text| parse_nvidia_smi(&text, false)))
+    });
+    if let Some(found) = found {
         return found;
     }
     dxgi_nvidia()
@@ -99,6 +111,7 @@ fn nvidia_gpu() -> Nvidia {
             name: Some(name),
             memory_gi_b: Some(memory),
             driver: None,
+            compute: None,
         })
         .unwrap_or_default()
 }
@@ -136,7 +149,7 @@ fn dxgi_nvidia() -> Option<(String, f64)> {
 }
 
 #[cfg(target_os = "windows")]
-fn nvidia_smi(program: &std::path::Path) -> Option<Nvidia> {
+fn nvidia_smi(program: &std::path::Path, with_compute: bool) -> Option<String> {
     use std::{
         os::windows::process::CommandExt,
         process::Command,
@@ -144,7 +157,11 @@ fn nvidia_smi(program: &std::path::Path) -> Option<Nvidia> {
     };
     let mut child = match Command::new(program)
         .args([
-            "--query-gpu=name,memory.total,driver_version",
+            if with_compute {
+                "--query-gpu=name,memory.total,driver_version,compute_cap"
+            } else {
+                "--query-gpu=name,memory.total,driver_version"
+            },
             "--format=csv,noheader,nounits",
         ])
         .creation_flags(0x08000000)
@@ -173,21 +190,34 @@ fn nvidia_smi(program: &std::path::Path) -> Option<Nvidia> {
         Ok(output) if output.status.success() => output,
         _ => return None,
     };
-    parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout))
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// `name, memory (MiB), driver` lines from nvidia-smi. Reports one actual device, the
 /// one with the most memory; memory is never added across GPUs.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn parse_nvidia_smi(text: &str) -> Option<Nvidia> {
+fn parse_nvidia_smi(text: &str, with_compute: bool) -> Option<Nvidia> {
     text.lines()
         .filter_map(|line| {
+            // Read from the right: a card's name may itself contain commas.
+            let (line, compute) = if with_compute {
+                let (rest, compute) = line.rsplit_once(',')?;
+                let compute = compute.trim();
+                // "8.6"; anything else ("[N/A]") is left unknown.
+                let valid = compute
+                    .split_once('.')
+                    .is_some_and(|(a, b)| a.parse::<u32>().is_ok() && b.parse::<u32>().is_ok());
+                (rest, valid.then(|| compute.to_string()))
+            } else {
+                (line, None)
+            };
             let (rest, driver) = line.rsplit_once(',')?;
             let (name, memory) = rest.rsplit_once(',')?;
             Some(Nvidia {
                 name: Some(name.trim().to_string()),
                 memory_gi_b: Some(memory.trim().parse::<f64>().ok()? / 1024.0),
                 driver: Some(driver.trim().to_string()).filter(|d| !d.is_empty()),
+                compute,
             })
         })
         .max_by(|a, b| {
@@ -215,6 +245,7 @@ async fn inspect_hardware(app: tauri::AppHandle) -> Result<Hardware, String> {
         // "Check again" after installing a driver must be able to unblock creating.
         plan::recheck(&hardware);
         hardware.blocker = plan::current().err();
+        hardware.blocker_title = hardware.blocker.and_then(plan::blocker_title);
         hardware
     })
     .await
@@ -245,8 +276,10 @@ pub(crate) fn collect_hardware(path: std::path::PathBuf) -> Hardware {
         gpu: nvidia.name,
         gpu_memory_gi_b: nvidia.memory_gi_b,
         gpu_driver: nvidia.driver,
+        gpu_compute: nvidia.compute,
         data_path: path.to_string_lossy().into_owned(),
         blocker: None,
+        blocker_title: None,
     }
 }
 
@@ -424,8 +457,10 @@ mod tests {
             gpu: None,
             gpu_memory_gi_b: None,
             gpu_driver: None,
+            gpu_compute: None,
             data_path: "/test/models".into(),
             blocker: None,
+            blocker_title: None,
         };
         let json = serde_json::to_value(report).unwrap();
         assert_eq!(json["memoryGiB"], 32.0);
@@ -475,15 +510,31 @@ mod tests {
     #[test]
     fn nvidia_smi_reports_the_largest_card_with_its_driver() {
         let found = parse_nvidia_smi(
-            "NVIDIA GeForce RTX 4060, 8188, 566.36\nNVIDIA RTX A4000, 16376, 566.36\nnot a card\n",
+            "NVIDIA GeForce RTX 4060, 8188, 566.36, 8.9\nNVIDIA RTX A4000, 16376, 566.36, 8.6\nnot a card\n",
+            true,
         )
         .unwrap();
         assert_eq!(found.name.as_deref(), Some("NVIDIA RTX A4000"));
         assert!((found.memory_gi_b.unwrap() - 15.99).abs() < 0.01);
         assert_eq!(found.driver.as_deref(), Some("566.36"));
+        assert_eq!(found.compute.as_deref(), Some("8.6"));
         // A name with a comma in it still reads.
-        let odd = parse_nvidia_smi("NVIDIA, Special, 8192, 551.0").unwrap();
+        let odd = parse_nvidia_smi("NVIDIA, Special, 8192, 551.0, 6.1", true).unwrap();
         assert_eq!(odd.name.as_deref(), Some("NVIDIA, Special"));
-        assert!(parse_nvidia_smi("").is_none());
+        assert_eq!(odd.compute.as_deref(), Some("6.1"));
+        assert!(parse_nvidia_smi("", true).is_none());
+    }
+
+    #[test]
+    fn older_drivers_without_compute_capability_still_report_the_card() {
+        // Asked without compute_cap: three fields.
+        let found = parse_nvidia_smi("NVIDIA GeForce GTX 1080, 8192, 472.12", false).unwrap();
+        assert_eq!(found.name.as_deref(), Some("NVIDIA GeForce GTX 1080"));
+        assert_eq!(found.driver.as_deref(), Some("472.12"));
+        assert!(found.compute.is_none());
+        // A capability the driver cannot tell is unknown, not a number.
+        let unknown = parse_nvidia_smi("NVIDIA RTX A4000, 16376, 566.36, [N/A]", true).unwrap();
+        assert!(unknown.compute.is_none());
+        assert_eq!(unknown.driver.as_deref(), Some("566.36"));
     }
 }
