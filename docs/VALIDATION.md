@@ -1,5 +1,16 @@
 # Validation record
 
+## Journey leftovers — 2026-12-07
+
+- Unsupported computers: the sidebar badge no longer says "Check the music models" when there is no engine plan; component test.
+- Launch: while the first engine check runs, Create says "Getting the music engine ready…" (text and button tooltip); covered in the slow-first-check App test.
+- Try again replaces the failed attempt, which moves to Aulo's Trash with its failure record; Rust test for which songs qualify, App test for the call.
+- Downloads say which folder they went to and offer Show in Finder / File Explorer for the saved file (kept on the native side, never passed from the interface); Rust and App tests.
+- A song that finds the models damaged clears the recorded verification on disk, so a restart asks for a check; Rust test.
+- Settings › Storage says what removing the app leaves behind; component test.
+- macOS: closing the window hides it, the Dock icon brings it back; opened from a read-only disk image or an App Translocation path, Aulo asks to be moved to Applications first. Path logic unit-tested; the macOS-only wiring is compiled by CI, not tried by hand.
+- Simple mode's description hint is written as comma-separated tags, the form YuE2 learned styles in.
+
 ## Problem report, failures, creating time, Windows paths — 2026-10-19
 
 - Native tests: each engine failure reason has its own message and unknown reasons stay unknown; finishing keeps the stage a song stopped in; older records without timing or reason still load; the usual time per song is the middle of the last five finished songs; the small context allows about 4:50; nvidia-smi output gives the largest card and its driver; Windows models always get an ASCII path for accounts named in Chinese, Japanese, Korean and accented Latin, and other systems keep theirs; the problem report has its six sections, writes dates in UTC, describes songs without their words, and names neither the home folder nor the account.
@@ -58,7 +69,7 @@ An outside review's findings were checked against the code; each was reproduced 
 - Cancel before start: reproduced with the command reader; a pending cancel is now applied when its song begins.
 - Waveforms: peaks now stream from the FLAC (equal to the full decode on a real 3:57 song, `live_waveform_streams_a_real_song`), at most two at a time, only for visible songs. Memory was reasoned from the code, not measured under a large library.
 - Batch Trash: when only some songs could be saved, the message names what moved and how many could not, instead of reporting all as moved.
-- Creation readiness also applies the setup guide's hardware rule (Apple silicon with 32 GB of memory; on Windows, 8 GB of NVIDIA graphics memory when it is known), so a computer below it never shows Start creating or an enabled Create button.
+- Creation readiness also applies the setup guide's hardware rule (the rule then: Apple silicon with 32 GB of memory; on Windows, 8 GB of NVIDIA graphics memory when it is known; the current rule is in [engine](ENGINE.md)), so a computer below it never shows Start creating or an enabled Create button.
 - Accessibility: input placeholders raised from 3.5:1 to 4.8:1 contrast; menus open and move with the arrow keys, Home and End, and return focus to their button.
 
 ## Bundled engine — 2026-10-18
@@ -139,12 +150,9 @@ The foundation commit `3e6e25f` passed frontend, macOS native, and Windows nativ
 
 ## Remaining verification
 
-- Browser access was previously denied by the browser permission gate. No screenshot-based or real-browser visual verification was completed. Component tests are not a substitute for that verification.
-- The updated macOS app was built but not launched or manually exercised. Native folder selection, external license opening, JSON export, and the IPC/UI connection still require manual testing.
-- Physical Windows NVIDIA detection and device behavior require real hardware testing, independently of compilation in CI.
-- Full-size model downloads, restrictive networks, disk exhaustion during transfer, and abrupt machine shutdown need manual endurance tests.
-- No packaged inference runtime or desktop audio playback has been tested. Developer-side model loading and inference were subsequently tested in the engine bridge increment above.
-- The bundle is for local development. Signing, notarization, installer updates, and clean-machine distribution remain future work.
+- Not yet run on real hardware: a 16–23 GB Mac (GGUF engine), any Windows PC with an NVIDIA card (CI installs, probes and uninstalls the Windows package on a runner without a GPU), and the small context on a real 8 GB card.
+- Not tried by hand: model downloads through an operating-system proxy, the Windows share sheet, a full-size download through sleep and restrictive networks, and the Mac-only behaviour that CI only compiles (closing the window keeps Aulo running, the Move to Applications question when opened from the disk image).
+- Signing, notarization, and update delivery remain future work.
 
 ## Manual preview checklist
 
@@ -152,7 +160,7 @@ The foundation commit `3e6e25f` passed frontend, macOS native, and Windows nativ
 2. Confirm the model plan shows size, storage, license information, and the unavailable music engine.
 3. Choose a compatible existing folder; verify that checksums are checked and no source files are changed.
 4. On a test machine, explicitly start a managed download, pause/resume it, and restart the app during transfer.
-5. Confirm partial files recover, a saved success returns as unverified after restart, and generation stays disabled.
+5. Confirm partial files recover, unchanged verified models stay ready after a restart, and changed ones need a check.
 6. Leave the wizard during preparation and confirm the workspace badge shows current progress and reopens model preparation.
 7. Create a song, stop another, like, rename, reuse settings, delete; confirm finished songs survive restart and play.
 8. Verify the UI at default/minimum sizes and with keyboard navigation.

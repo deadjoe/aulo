@@ -4,7 +4,7 @@ Your music, your space. A local music creation app for macOS and Windows, powere
 
 ## Status
 
-**Creation workspace (0.1.0).** Aulo creates, plays, and keeps songs on the computer. The music engine ships inside the app (macOS on Apple silicon so far); after the setup guide prepares the music models, Create works.
+**Feature-complete, in validation (0.8.x).** Aulo creates, plays, and keeps songs on the computer. The music engine ships inside the app on both macOS (Apple silicon, macOS 14 or later) and Windows (x86-64 with an NVIDIA RTX 20 series or newer card); after the setup guide prepares the music models, Create works. Version numbers follow `scripts/version.py`; 0.9 follows real-hardware Windows and 16 GB Mac tests, 1.0 is the public release.
 
 Implemented:
 
@@ -16,10 +16,12 @@ Implemented:
 - Suno-style progress: a spinner on the song's cover and "Creating…", with no technical stage names.
 - Workspaces (with Save to when creating, archiving and renaming) and playlists; multi-select with batch Add to playlist, Add to queue, Move to workspace and Move to Trash, with shortcuts; search, filters, sorting, and List, Waveform and Grid layouts.
 - A library grouped by day with covers drawn from each song's style (also written, with the title, into downloaded and shared MP3, M4A and FLAC files) and likes; song details with lyrics; a song menu with Create another version, Reuse settings, Rename, Download, Show in Finder, Add to queue, and Move to Trash; and a bottom player.
-- The engine is chosen from the hardware: PyTorch on Macs with 24 GB or more, the GGUF engine on 16–23 GB Macs and on Windows; Macs with less than 16 GB are not supported. Each computer downloads only its engine's set of models, and never keeps two.
+- The engine is chosen from the hardware: PyTorch on Macs with 24 GB or more, the GGUF engine on 16–23 GB Macs and on Windows; Macs with less than 16 GB, NVIDIA cards older than the RTX 20 series, and drivers too old for the engine are told so during setup. Each computer downloads only its engine's set of models, and never keeps two.
 - Settings (⌘,): notifications when a song is ready, whether Aulo stays ready between songs or frees its memory, storage use with Empty Trash and an optional 30-day automatic empty, the music models (check, download, remove), a placeholder for connecting the user's existing AI assistant, and a problem report that leaves out everything the person wrote.
 
-Not implemented: the Windows engine package, cover/edit integration, agent connection, signed installers, or automatic updates. Windows behavior compiles and is unit-tested but needs physical-device validation. See the [engine integration boundary](docs/ENGINE.md).
+Installers: `package-macos.yml` builds the DMG and `package-windows.yml` the NSIS installer (silently installed, probed and uninstalled on the runner), on a pushed `v*` tag or a manual run. The Windows installer has not yet been tried on a real NVIDIA PC.
+
+Not implemented: cover/edit integration, agent connection, signed installers, or update notices and automatic updates. See the [engine integration boundary](docs/ENGINE.md).
 
 ## Development
 
@@ -70,7 +72,7 @@ Pushing the tag builds the macOS DMG and the Windows installer in GitHub Actions
 
 Aulo downloads exactly one model set, the one its engine plan needs: the PyTorch plan pins 17 official safetensors files (7.79 GB, `manifests/music-models.json`), the GGUF plan pins the ready-made Q8_0 and VAE GGUF files with their tokenizer and config (4.34 GB, `manifests/music-models-gguf.json`). Every file is pinned and SHA-256 verified. Model weights use CC BY-NC 4.0; the wizard links to the model license before download. Models are stored in Aulo's local data folder, outside the app bundle (on Windows, a location with non-English letters moves them to `C:\ProgramData\Aulo`). A person can instead choose a folder that already holds the same set laid out as the manifest; once it checks out, Aulo deletes its own copy after asking, so a computer never keeps two sets. The GGUF engine may write small checksum notes and a work folder beside the GGUF files of a chosen folder.
 
-Creating needs verified models, a supported computer, and the bundled music engine. Aulo picks the engine from the hardware (`src-tauri/src/plan.rs`): Macs with Apple silicon and 24 GB or more use GROOVE's PyTorch engine on MPS; Macs with 16–23 GB and every Windows PC with an NVIDIA card of 8 GB or more use GROOVE's GGUF engine (yue2.cpp), with a smaller context on 8 GB graphics cards. Macs with less than 16 GB are not supported. The macOS app ships both engines; the Windows package is not built yet. Full multi-GB transfer and clean-machine runtime compatibility remain validation gates; automated tests use small local fixtures and an explicit pinned 959-byte live download.
+Creating needs verified models, a supported computer, and the bundled music engine. Aulo picks the engine from the hardware (`src-tauri/src/plan.rs`): Macs with Apple silicon and 24 GB or more use GROOVE's PyTorch engine on MPS; Macs with 16–23 GB and every Windows PC with an NVIDIA card of 8 GB or more use GROOVE's GGUF engine (yue2.cpp), with a smaller context on 8 GB graphics cards. Macs with less than 16 GB are not supported. The macOS app ships both engines; the Windows app ships the GGUF engine only. Full multi-GB transfer and clean-machine runtime compatibility remain validation gates; automated tests use small local fixtures and an explicit pinned 959-byte live download.
 
 Build the bundled engine once (needs uv and network access), then package the app with it:
 

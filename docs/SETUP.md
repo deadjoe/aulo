@@ -18,6 +18,7 @@ not_started -> checking -> downloading -> verifying -> verified
 application restart:
   saved verified location, files unchanged -> verified
   saved verified location, files changed   -> unverified -> explicit verification
+  a song found the models damaged          -> unverified -> explicit verification
   partial managed download, paused by the person   -> paused -> explicit resume
   partial managed download, not paused (Aulo quit,
     crashed, or the connection gave up)            -> resumes by itself
@@ -25,7 +26,7 @@ application restart:
 
 A download keeps the computer from idle sleep while it runs. When the connection drops it keeps trying, with waits growing from 1 s to 30 s, for up to five minutes without progress; a problem with the disk stops it at once. Quitting during a download asks first; what is downloaded is kept either way.
 
-`modelsVerified` means every file passed its checksum. After a restart, a saved verification stays valid only while every file keeps the size and modification time recorded when it passed; any difference requires a full check again. Verification does not load a model or test inference; engine readiness is checked separately (see [engine](ENGINE.md)).
+`modelsVerified` means every file passed its checksum. After a restart, a saved verification stays valid only while every file keeps the size and modification time recorded when it passed; any difference requires a full check again. When a song reports the models damaged, the recorded verification is cleared on disk as well, since a damaged file can keep its size and time. Verification does not load a model or test inference; engine readiness is checked separately (see [engine](ENGINE.md)).
 
 ## Catalog and storage
 
@@ -37,19 +38,16 @@ Managed downloads use `<app-data>/models/yue2-source-v1/`. Existing selections m
 
 The initial space estimate subtracts existing complete/partial byte counts, files an earlier model set hands over unchanged, and the earlier set's remaining bytes (it is deleted before the download starts), and includes a 512 MiB reserve. The download size shown is only what still has to be fetched, and an update to a new model set says so. Existing files are then hashed, and space is rechecked per file before download. This estimate covers model preparation only, not a future packaged runtime, conversion scratch space, or generated audio. Unknown free space does not bypass the native storage check.
 
-HTTPS downloads use immutable URLs and 8 MiB range requests. Valid partial responses must match the requested range and total size. A full response restarts that file safely. Interrupted transfers retain partial files, retry at most three times per interruption, and offer manual retry. A 30-second request timeout bounds cancellation latency. Corrupt partials are discarded instead of promoted. An OS lock prevents competing application processes from writing the same store.
+HTTPS downloads use immutable URLs and 8 MiB range requests. Valid partial responses must match the requested range and total size. A full response restarts that file safely. Interrupted transfers retain partial files and keep retrying as described above, then offer manual retry. A 30-second request timeout bounds cancellation latency. Corrupt partials are discarded instead of promoted. An OS lock prevents competing application processes from writing the same store.
 
 The model license is shown as CC BY-NC 4.0 (non-commercial), with a fixed official license link opened by the native host. No license agreement is accepted automatically.
 
-## Remaining before generation
+## Remaining before release
 
-- Package a pinned YUE2 // GROOVE runtime for each supported platform.
-- Verify the prepared models against those exact runtime artifacts.
-- Include runtime, conversion, and rollback overhead in the complete installation plan.
-- Implement a UI-independent local service with capabilities, jobs, events, cancellation, and durable works.
-- Run real engine startup and minimal inference checks before reporting ready.
-- Validate full-size transfers and clean-machine installations on macOS and Windows.
-- Add signed distribution, update verification, and rollback.
+- Real-hardware runs: a 16–23 GB Mac on the GGUF engine, and a Windows PC with an NVIDIA card (first song on an RTX 20 series card, the uninstaller, the share sheet).
+- Model downloads through an operating-system proxy and on restrictive networks; full-size endurance tests (disk filling up, abrupt shutdown).
+- A way to hear about new versions, and updates that don't download the whole app again.
+- Signed installers.
 
 ## Initial hardware targets
 

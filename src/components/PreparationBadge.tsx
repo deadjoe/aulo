@@ -33,15 +33,18 @@ export default function PreparationBadge({ onOpen }: { onOpen: () => void }) {
       clearTimeout(timer);
     };
   }, []);
-  // Only visible while something about the music models needs the person.
-  if (status?.modelsVerified && !modelOperationActive(status)) return null;
+  // Only visible while something about the music models needs the person. The models
+  // have no status on a computer that cannot make songs (no engine plan: too little
+  // memory, an old graphics card or driver). Nothing about the models would help there,
+  // and Create already says what stands in the way, so the badge stays out of it.
+  if (unavailable || status === null) return null;
+  if (status.modelsVerified && !modelOperationActive(status)) return null;
   let text = "Set up the music models";
-  if (unavailable) text = "Check the music models";
-  else if (modelOperationActive(status))
-    text = `Downloading music models · ${Math.min(100, Math.floor((status!.completedBytes / Math.max(status!.totalBytes, 1)) * 100))}%`;
-  else if (status?.phase === "paused") text = "Music models paused";
-  else if (status?.phase === "failed") text = "Music models need attention";
-  else if (status?.phase === "unverified") text = "Check the music models";
+  if (modelOperationActive(status))
+    text = `Downloading music models · ${Math.min(100, Math.floor((status.completedBytes / Math.max(status.totalBytes, 1)) * 100))}%`;
+  else if (status.phase === "paused") text = "Music models paused";
+  else if (status.phase === "failed") text = "Music models need attention";
+  else if (status.phase === "unverified") text = "Check the music models";
   return (
     <button className="setup-badge" onClick={onOpen}>
       <span />

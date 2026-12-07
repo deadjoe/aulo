@@ -811,7 +811,7 @@ impl SongService {
                         apply_event(work, &event, &folder);
                     });
                     if event.reason.as_deref() == Some("models_damaged") {
-                        models::needs_checking(&app.state::<models::ModelManager>());
+                        models::needs_checking(app);
                     }
                     if terminal {
                         return Ok(());
@@ -1074,6 +1074,7 @@ pub async fn create_song(
     service: tauri::State<'_, SongService>,
     request: SongRequest,
     workspace: Option<String>,
+    retry_of: Option<String>,
 ) -> Result<Work, String> {
     request.validate()?;
     let hardware = tauri::async_runtime::spawn_blocking(crate::creation_hardware_blocker)
@@ -1122,6 +1123,21 @@ pub async fn create_song(
     service.0 .1.notify_one();
     service.ensure_worker(&app);
     SongService::publish(&app, &work);
+    // Try again takes the place of the attempt that didn't finish, so failed rows don't
+    // pile up. It goes to Aulo's Trash rather than away: its record (why it failed) stays
+    // for the problem report until the Trash is emptied, and it can be restored.
+    if let Some(old) = retry_of {
+        let retire = service.with_state(&app, |state| {
+            state
+                .works
+                .iter()
+                .any(|w| w.id == old && replaced_by_retry(w))
+        })?;
+        if retire {
+            let now = now_ms();
+            let _ = service.change(&app, &old, |w| w.trashed_ms = Some(now));
+        }
+    }
     // Keep the words and style the song was made from in Saved lyrics and Saved styles.
     let lyrics = if work.request.instrumental {
         ""
@@ -1130,6 +1146,15 @@ pub async fn create_song(
     };
     crate::drafts::remember_song(&app, &work.request.title, lyrics, &work.request.style);
     Ok(work)
+}
+
+/// A song that Try again replaces: one that ended without a song and is still listed.
+pub fn replaced_by_retry(work: &Work) -> bool {
+    work.trashed_ms.is_none()
+        && matches!(
+            work.state,
+            SongState::Failed | SongState::Cancelled | SongState::Interrupted
+        )
 }
 
 #[tauri::command]
@@ -1299,7 +1324,22 @@ pub fn export_audio(
     Ok(())
 }
 
-/// Save a finished song where the person chose, in the format they chose.
+/// The file the last download saved, so "Show in Finder" can point at it without the
+/// interface ever naming a path.
+#[derive(Default)]
+pub struct LastExport(Mutex<Option<PathBuf>>);
+
+/// The name of the folder a download went into, to say where it is ("Downloads").
+pub fn saved_folder_name(destination: &Path) -> Option<String> {
+    destination
+        .parent()
+        .and_then(Path::file_name)
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+}
+
+/// Save a finished song where the person chose, in the format they chose. Answers the
+/// folder's name once saved, or None when the person cancelled.
 #[tauri::command]
 pub async fn export_song(
     app: tauri::AppHandle,
@@ -1308,7 +1348,7 @@ pub async fn export_song(
     format: AudioFormat,
     name: String,
     cover: Option<Vec<u8>>,
-) -> Result<bool, String> {
+) -> Result<Option<String>, String> {
     let source = finished_audio(&app, &service, &id)?;
     let extension = format.extension();
     // The person picks the place in the system's own save window, opened here, so the
@@ -1316,12 +1356,13 @@ pub async fn export_song(
     let Some(destination) =
         choose_save_path(&app, &crate::share::file_name(&name, extension), extension)?
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let tags = crate::audio::Tags {
         title: name,
         cover: cover.filter(|png| crate::audio::valid_cover(png)),
     };
+    let saved = destination.clone();
     tauri::async_runtime::spawn_blocking(move || {
         export_audio(&source, format, &destination, &tags)
     })
@@ -1330,7 +1371,23 @@ pub async fn export_song(
     .map_err(|_| {
         "The song could not be saved in that format. Try another format or folder.".to_string()
     })?;
-    Ok(true)
+    let folder = saved_folder_name(&saved).unwrap_or_default();
+    *app.state::<LastExport>().0.held() = Some(saved);
+    Ok(Some(folder))
+}
+
+/// Show the file the last download saved in Finder or File Explorer.
+#[tauri::command]
+pub fn reveal_export(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let saved = app.state::<LastExport>().0.held().clone();
+    match saved {
+        Some(path) if path.exists() => app
+            .opener()
+            .reveal_item_in_dir(path)
+            .map_err(|_| "The folder could not be opened.".into()),
+        _ => Err("That file has been moved or deleted.".into()),
+    }
 }
 
 /// Ask where to save a file with the system's save window. The chosen name always ends

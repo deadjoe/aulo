@@ -22,6 +22,7 @@ import ConfirmDialog from "./components/ConfirmDialog";
 import TrashView from "./components/TrashView";
 import SongDetail from "./components/SongDetail";
 import type { SongActions } from "./components/SongMenu";
+import { REVEAL_LABEL } from "./components/SongMenu";
 import DownloadDialog from "./components/DownloadDialog";
 import Player, { usePlayer } from "./components/Player";
 import { Brand } from "./components/Brand";
@@ -52,6 +53,7 @@ import {
   renamePlaylist,
   renameWorkspace,
   revealSong,
+  revealExport,
   shareSong,
   trashSongs,
   updateSong,
@@ -132,7 +134,7 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [explored]);
-  const { message, tone, undo, notify, warn, dismiss } = useMessage();
+  const { message, tone, action, notify, warn, dismiss } = useMessage();
   const {
     songs: allSongs,
     collections,
@@ -408,9 +410,11 @@ export default function App() {
     onFavorite: favorite,
     onCancel: (song: Song) =>
       void act(cancelSong(song.id), "This song could not be stopped."),
+    // The new attempt takes the failed one's place; the failed one goes to the Trash.
     onRetry: (song: Song) =>
-      void start({ ...song.request }, song.workspace).catch((error: unknown) =>
-        warn(problem(error, "This song could not be started.")),
+      void start({ ...song.request }, song.workspace, song.id).catch(
+        (error: unknown) =>
+          warn(problem(error, "This song could not be started.")),
       ),
   };
   const createButton = (
@@ -800,15 +804,15 @@ export default function App() {
         >
           {tone === "problem" ? <CircleAlert size={17} /> : <Check size={17} />}
           <span>{message}</span>
-          {undo && (
+          {action && (
             <button
               className="toast-action"
               onClick={() => {
-                undo();
+                action.run();
                 dismiss();
               }}
             >
-              Undo
+              {action.label}
             </button>
           )}
           <button
@@ -903,9 +907,16 @@ export default function App() {
         <DownloadDialog
           song={downloading}
           onClose={() => setDownloading(null)}
-          onDone={(text) => {
+          onDone={(folder) => {
             setDownloading(null);
-            notify(text);
+            notify(
+              folder ? `Saved to ${folder}.` : "Saved.",
+              () =>
+                void revealExport().catch((error: unknown) =>
+                  warn(problem(error, "The folder could not be opened.")),
+                ),
+              REVEAL_LABEL,
+            );
           }}
         />
       )}

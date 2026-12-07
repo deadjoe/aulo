@@ -36,7 +36,7 @@ export interface SongActions {
 
 const isMac =
   typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
-const revealLabel =
+export const REVEAL_LABEL =
   typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
     ? "Show in File Explorer"
     : "Show in Finder";
@@ -186,7 +186,7 @@ export default function SongMenu({
               {item("Download", <Download size={16} />, () =>
                 actions.onDownload(song),
               )}
-              {item(revealLabel, <FolderOpen size={16} />, () =>
+              {item(REVEAL_LABEL, <FolderOpen size={16} />, () =>
                 actions.onReveal(song),
               )}
             </>

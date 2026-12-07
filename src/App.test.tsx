@@ -40,7 +40,8 @@ vi.mock("./lib/songs", async (importOriginal) => {
     addToPlaylist: vi.fn().mockResolvedValue(1),
     createWorkspace: vi.fn(),
     createPlaylist: vi.fn(),
-    exportSong: vi.fn().mockResolvedValue(true),
+    exportSong: vi.fn().mockResolvedValue("Music"),
+    revealExport: vi.fn().mockResolvedValue(undefined),
     revealSong: vi.fn().mockResolvedValue(undefined),
     shareSong: vi.fn().mockResolvedValue(undefined),
     audioUrl: vi.fn(() => "blob:audio"),
@@ -248,6 +249,7 @@ describe("create panel", () => {
     expect(songs.createSong).toHaveBeenCalledWith(
       expect.objectContaining({ style: "lofi", lyrics: "Morning light" }),
       "default",
+      undefined,
     );
     expect(
       await screen.findByRole("img", { name: "Waiting to start…" }),
@@ -315,6 +317,13 @@ describe("readiness", () => {
       window.dispatchEvent(new Event("focus"));
       await vi.advanceTimersByTimeAsync(1_000);
       expect(songs.creationStatus).toHaveBeenCalledTimes(1);
+      // Create is not greyed out without a word while the engine starts.
+      expect(
+        screen.getByText("Getting the music engine ready…"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Create song" }),
+      ).toHaveAttribute("title", "Getting the music engine ready…");
       finish({
         ready: false,
         blocker: "models",
@@ -326,6 +335,7 @@ describe("readiness", () => {
       );
       await vi.advanceTimersByTimeAsync(500);
       expect(songs.creationStatus).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText("Getting the music engine ready…")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -414,6 +424,34 @@ describe("library", () => {
     ).toBeVisible();
   });
 
+  it("tries a failed song again in place of the failed attempt", async () => {
+    vi.mocked(songs.listSongs).mockResolvedValue([
+      song({
+        state: "failed",
+        duration: null,
+        audioPath: null,
+        message: "The music engine stopped.",
+        request: { ...song().request, title: "Sunday" },
+      }),
+    ]);
+    vi.mocked(songs.createSong).mockResolvedValue(
+      song({
+        id: "fedcba9876543210fedcba9876543210",
+        state: "queued",
+        duration: null,
+        audioPath: null,
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(songs.createSong).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Sunday" }),
+      "default",
+      "0123456789abcdef0123456789abcdef",
+    );
+  });
+
   it("opens a song's details with its lyrics and makes another version", async () => {
     vi.mocked(songs.listSongs).mockResolvedValue([
       song({ request: { ...song().request, title: "Sunday" } }),
@@ -438,6 +476,7 @@ describe("library", () => {
     expect(songs.createSong).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Sunday", style: "dreamy indie pop" }),
       "default",
+      undefined,
     );
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("button", { name: "Workspaces" })).toBeVisible();
@@ -467,7 +506,10 @@ describe("library", () => {
       "Sunday",
       null,
     );
-    expect(await screen.findByText("Downloaded.")).toBeVisible();
+    // It says where the song went, and can show it there.
+    expect(await screen.findByText("Saved to Music.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show in Finder" }));
+    expect(songs.revealExport).toHaveBeenCalled();
     expect(localStorage.getItem("aulo.download-format.v1")).toBe("wav");
   });
 

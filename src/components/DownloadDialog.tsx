@@ -50,7 +50,8 @@ export default function DownloadDialog({
 }: {
   song: Song;
   onClose: () => void;
-  onDone: (message: string) => void;
+  /** The folder the song went into ("" when it has no name, like a drive's root). */
+  onDone: (folder: string) => void;
 }) {
   const [format, setFormat] = useState<AudioFormat>(rememberedFormat);
   const [saving, setSaving] = useState(false);
@@ -66,13 +67,13 @@ export default function DownloadDialog({
     }
     setSaving(true);
     try {
-      // Aulo opens the save window itself; false means it was cancelled.
+      // Aulo opens the save window itself; null means it was cancelled.
       // The cover goes into the file; the song still saves if it can't be drawn.
       const cover = await coverPng(song.id, song.request.style).catch(
         () => null,
       );
-      if (await exportSong(song.id, format, title, cover))
-        onDone("Downloaded.");
+      const folder = await exportSong(song.id, format, title, cover);
+      if (folder !== null) onDone(folder);
       else setSaving(false);
     } catch (e) {
       setError(

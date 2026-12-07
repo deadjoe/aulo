@@ -87,8 +87,13 @@ export async function creationStatus(): Promise<CreationStatus> {
 }
 export const listSongs = () =>
   isTauri() ? invoke<Song[]>("list_songs") : Promise.resolve([] as Song[]);
-export const createSong = (request: SongRequest, workspace: string) =>
-  invoke<Song>("create_song", { request, workspace });
+/** `retryOf` names a failed attempt that this song replaces (it moves to the Trash). */
+export const createSong = (
+  request: SongRequest,
+  workspace: string,
+  retryOf?: string,
+) =>
+  invoke<Song>("create_song", { request, workspace, retryOf: retryOf ?? null });
 export const cancelSong = (id: string) => invoke<void>("cancel_song", { id });
 export const updateSong = (
   id: string,
@@ -135,12 +140,15 @@ export const songWaveform = (id: string) =>
   invoke<number[]>("song_waveform", { id });
 export type AudioFormat = "m4a" | "mp3" | "wav" | "flac";
 /** Save a finished song: Aulo opens the save window. False when it was cancelled. */
+/** The name of the folder the song was saved in, or null when the person cancelled. */
 export const exportSong = (
   id: string,
   format: AudioFormat,
   name: string,
   cover: number[] | null = null,
-) => invoke<boolean>("export_song", { id, format, name, cover });
+) => invoke<string | null>("export_song", { id, format, name, cover });
+/** Shows the file the last download saved, in Finder or File Explorer. */
+export const revealExport = () => invoke<void>("reveal_export");
 export interface ShareAnchor {
   x: number;
   y: number;
