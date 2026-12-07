@@ -68,11 +68,14 @@ fn marketed(gib: f64) -> u32 {
 /// The engine for this computer, or why it cannot make songs.
 ///
 /// - Mac with Apple silicon, 24 GB or more: PyTorch on MPS.
-/// - Mac with Apple silicon, 8–23 GB: GGUF on Metal, with the small context at 8 GB.
+/// - Mac with Apple silicon, 16–23 GB: GGUF on Metal.
 ///   PyTorch does not fit below 24 GB: measured with the MPS limit of a 16 GB Mac
 ///   (8.53 GiB), it ran out of memory allocating the singing stage's KV cache, while
 ///   the limit of a 24 GB Mac (12.8 GiB) peaked at 9.96 GiB. An 18 GB Mac's limit
 ///   (about 9.6 GiB) is below that peak too.
+/// - Mac with Apple silicon, less than 16 GB: not supported. An 8 GB Mac's Metal limit
+///   (about 5.33 GiB) leaves about 0.1 GiB above the GGUF engine's measured 5.24 GiB with
+///   the small context, before macOS and Aulo itself take their share.
 /// - Windows with an NVIDIA card of 8 GB or more: GGUF on CUDA, the small context at 8 GB.
 ///   Windows uses only the GGUF engine.
 pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
@@ -82,11 +85,11 @@ pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
                 engine: Engine::Torch,
                 context_cap: None,
             }),
-            8..=23 => Ok(Plan {
+            16..=23 => Ok(Plan {
                 engine: Engine::Gguf,
-                context_cap: (marketed(h.memory_gi_b) <= 8).then_some(SMALL_CONTEXT),
+                context_cap: None,
             }),
-            _ => Err("Aulo needs a Mac with Apple silicon and at least 8 GB of memory to make music."),
+            _ => Err(SMALL_MAC),
         },
         ("windows", "x86_64") => {
             let Some(memory) = h.gpu_memory_gi_b.map(marketed) else {
@@ -113,6 +116,8 @@ pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
     }
 }
 
+const SMALL_MAC: &str =
+    "Aulo needs a Mac with Apple silicon and at least 16 GB of memory to make music.";
 const OLD_CARD: &str = "Aulo needs an NVIDIA GeForce RTX 20 series or newer graphics card to make music. This PC’s graphics card is too old for Aulo’s music engine.";
 const OLD_DRIVER: &str = "Your NVIDIA graphics driver is too old for Aulo. Update it with the NVIDIA app or from nvidia.com, then check again.";
 
@@ -298,14 +303,16 @@ mod tests {
     }
 
     #[test]
-    fn smaller_macs_use_gguf_and_8_gb_gets_the_small_context() {
+    fn macs_with_16_to_23_gb_use_gguf_and_smaller_ones_are_not_supported() {
         // PyTorch runs out of memory below 24 GB, so 16 and 18 GB Macs use GGUF too.
         for memory in [15.6, 16.0, 18.0, 22.4] {
             assert_eq!(plan(&mac(memory)), Ok(GGUF), "{memory}");
         }
-        assert_eq!(plan(&mac(12.0)), Ok(GGUF));
-        assert_eq!(plan(&mac(8.0)), Ok(GGUF_SMALL));
-        assert!(plan(&mac(4.0)).unwrap_err().contains("8 GB"));
+        // 8 GB Macs leave almost no room for the engine: told before any download.
+        for memory in [4.0, 7.6, 8.0, 12.0] {
+            assert_eq!(plan(&mac(memory)), Err(SMALL_MAC), "{memory}");
+        }
+        assert!(SMALL_MAC.contains("16 GB"));
     }
 
     #[test]

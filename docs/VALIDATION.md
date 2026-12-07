@@ -19,7 +19,7 @@
 - On a 64 GB Apple silicon Mac with the engine forced to GGUF (`AULO_FORCE_ENGINE=gguf`) and GROOVE's pinned macOS yue2.cpp binaries, from locally converted GGUF files: the resident GGUF engine made a song in 107 s (48.6 s of audio), stopped a second one 11 s in, and made a third in 83 s. The PyTorch engine took about 193 s for a song of similar length on the same Mac.
 - With only the GGUF model set downloaded and checksum-verified (4.34 GB: the two published GGUF files, tokenizer, configs, licences; no safetensors, no conversion), the forced GGUF engine made songs in 86 s and 82 s and stopped one 11 s in.
 - Model sets: a test checks that each engine's manifest holds only its own weights (two safetensors, or two GGUF files plus the tokenizer).
-- Not covered: a real 8–23 GB Mac (16 and 24 GB were simulated by capping MPS memory on a 64 GB Mac: PyTorch ran out of memory at a 16 GB Mac's 8.53 GiB and peaked at 9.96 GiB under a 24 GB Mac's 12.8 GiB), Windows, and the small context on a real 8 GB machine.
+- Not covered: a real 16–24 GB Mac (simulated on a 64 GB Mac: PyTorch ran out of memory under a 16 GB Mac's 8.53 GiB MPS cap and peaked at 9.96 GiB under a 24 GB Mac's 12.8 GiB; the GGUF engine's whole-process footprint peaked at 7.78 GiB with the full context and 5.24 GiB with the small one), Windows, and the small context on a real 8 GB card. 8 GB Macs are not supported.
 
 ## Lyrics and styles tools — 2026-10-19
 

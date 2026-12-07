@@ -46,7 +46,7 @@ describe("the last setup step", () => {
       ready: false,
       blocker: "unsupported",
       message:
-        "Aulo needs a Mac with Apple silicon and at least 8 GB of memory to make music.",
+        "Aulo needs a Mac with Apple silicon and at least 16 GB of memory to make music.",
     });
     render(<SetupWizard onExplore={() => undefined} initialStep={2} />);
     expect(
@@ -54,7 +54,7 @@ describe("the last setup step", () => {
         name: "Aulo can’t make songs here yet",
       }),
     ).toBeVisible();
-    expect(screen.getByText(/at least 8 GB of memory/)).toBeVisible();
+    expect(screen.getByText(/at least 16 GB of memory/)).toBeVisible();
     // A download here could be the wrong set of models.
     expect(screen.queryByText("Models panel")).not.toBeInTheDocument();
     expect(

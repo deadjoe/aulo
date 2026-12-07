@@ -25,10 +25,10 @@ describe("hardware eligibility", () => {
       ...mac,
       memoryGiB: 4,
       blocker:
-        "Aulo needs a Mac with Apple silicon and at least 8 GB of memory to make music.",
+        "Aulo needs a Mac with Apple silicon and at least 16 GB of memory to make music.",
     });
     expect(small).toMatchObject({ status: "limited", profile: null });
-    expect(small.description).toContain("at least 8 GB of memory");
+    expect(small.description).toContain("at least 16 GB of memory");
   });
   it("asks Windows PCs without a card found to check again", () => {
     const missing = assessHardware({
