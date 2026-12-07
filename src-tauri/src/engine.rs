@@ -41,8 +41,13 @@ impl EngineStatus {
 
 /// The last probe. Ready and unsupported results last for the session; other results
 /// are retried, but not more often than `RETRY_AFTER`, since a probe imports PyTorch.
+/// Only one probe runs at a time: callers that arrive while one is running wait for it
+/// and reuse its answer instead of starting another engine process.
 #[derive(Default)]
-pub struct EngineCache(Mutex<Option<(EngineStatus, Instant)>>);
+pub struct EngineCache {
+    last: Mutex<Option<(EngineStatus, Instant)>>,
+    probing: Mutex<()>,
+}
 
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
@@ -53,9 +58,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 
 impl EngineCache {
     pub fn ready(&self) -> Option<EngineStatus> {
-        self.0
-            .lock()
-            .unwrap()
+        self.last
+            .held()
             .as_ref()
             .map(|(s, _)| s.clone())
             .filter(|s| s.generation_ready)
@@ -63,14 +67,29 @@ impl EngineCache {
 
     /// A result that is still good to reuse, if there is one.
     pub fn reusable(&self, now: Instant) -> Option<EngineStatus> {
-        let cached = self.0.held();
+        let cached = self.last.held();
         let (status, at) = cached.as_ref()?;
         let lasting = matches!(status.state, "ready" | "unsupported");
         (lasting || now.duration_since(*at) < RETRY_AFTER).then(|| status.clone())
     }
 
     pub fn store(&self, status: EngineStatus, at: Instant) {
-        *self.0.held() = Some((status, at));
+        *self.last.held() = Some((status, at));
+    }
+
+    /// The reusable result, or a new probe when there is none. Blocks while another
+    /// caller's probe runs, then looks at the cache again before probing itself.
+    pub fn get_or_probe(&self, probe: impl FnOnce() -> EngineStatus) -> EngineStatus {
+        if let Some(status) = self.reusable(Instant::now()) {
+            return status;
+        }
+        let _probing = self.probing.held();
+        if let Some(status) = self.reusable(Instant::now()) {
+            return status;
+        }
+        let status = probe();
+        self.store(status.clone(), Instant::now());
+        status
     }
 }
 
@@ -298,12 +317,14 @@ pub async fn engine_status(app: tauri::AppHandle) -> Result<EngineStatus, String
         return Ok(status);
     }
     let resources = resources(&app)?;
-    let status = tauri::async_runtime::spawn_blocking(move || inspect(&resources))
-        .await
-        .map_err(|e| e.to_string())?;
-    app.state::<EngineCache>()
-        .store(status.clone(), Instant::now());
-    Ok(status)
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        handle
+            .state::<EngineCache>()
+            .get_or_probe(|| inspect(&resources))
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -423,6 +444,33 @@ mod tests {
             .reusable(start + Duration::from_secs(86_400))
             .is_some());
         assert!(cache.ready().is_some());
+    }
+
+    #[test]
+    fn callers_waiting_on_a_probe_reuse_its_answer() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        let cache = Arc::new(EngineCache::default());
+        let probes = Arc::new(AtomicUsize::new(0));
+        let callers: Vec<_> = (0..6)
+            .map(|_| {
+                let cache = Arc::clone(&cache);
+                let probes = Arc::clone(&probes);
+                std::thread::spawn(move || {
+                    cache.get_or_probe(|| {
+                        probes.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(200));
+                        EngineStatus::unavailable("unavailable", "still starting")
+                    })
+                })
+            })
+            .collect();
+        for caller in callers {
+            assert_eq!(caller.join().unwrap().state, "unavailable");
+        }
+        assert_eq!(probes.load(Ordering::SeqCst), 1);
     }
 
     #[cfg(unix)]

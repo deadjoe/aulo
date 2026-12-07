@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   CircleAlert,
@@ -176,15 +176,30 @@ export default function App() {
 
   const openSong = songs.find((s) => s.id === openId) ?? null;
 
+  // One status check at a time. The first check on a fresh computer can take minutes
+  // (it starts the music engine), and focus changes or the timer below must not pile
+  // more checks on top of it. A request that arrives meanwhile runs once afterwards.
+  const checking = useRef<"idle" | "running" | "again">("idle");
   const refreshStatus = useCallback(() => {
-    creationStatus().then(setStatus, () =>
-      setStatus({
-        ready: false,
-        blocker: "engine",
-        message:
-          "Aulo could not check the music engine. Reopen Aulo to try again.",
-      }),
-    );
+    if (checking.current !== "idle") {
+      checking.current = "again";
+      return;
+    }
+    checking.current = "running";
+    creationStatus()
+      .then(setStatus, () =>
+        setStatus({
+          ready: false,
+          blocker: "engine",
+          message:
+            "Aulo could not check the music engine. Reopen Aulo to try again.",
+        }),
+      )
+      .finally(() => {
+        const again = checking.current === "again";
+        checking.current = "idle";
+        if (again) refreshStatus();
+      });
   }, []);
 
   useEffect(() => {

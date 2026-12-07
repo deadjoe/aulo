@@ -22,6 +22,10 @@ use std::{
 use tauri::{Emitter, Manager};
 
 const RECORD: &str = "aulo.json";
+/// The longest lyrics and style description a song takes, in characters. The engine
+/// checks the same limits (runtime/bridge.py); the style box stops at its limit.
+pub const MAX_LYRICS_CHARS: usize = 16_000;
+pub const MAX_STYLE_CHARS: usize = 1_000;
 const CANCEL_GRACE: Duration = Duration::from_secs(30);
 /// Starting includes importing PyTorch; the first song then loads the model.
 const ENGINE_START: Duration = Duration::from_secs(180);
@@ -45,8 +49,13 @@ impl SongRequest {
         if self.title.chars().count() > 120 {
             return Err("Song titles can be up to 120 characters.".into());
         }
-        if self.lyrics.chars().count() > 16000 {
+        if self.lyrics.chars().count() > MAX_LYRICS_CHARS {
             return Err("These lyrics are too long for one song.".into());
+        }
+        if self.style.chars().count() > MAX_STYLE_CHARS {
+            return Err(format!(
+                "Keep the style description under {MAX_STYLE_CHARS} characters."
+            ));
         }
         if self.style.trim().is_empty() {
             return Err("Describe the sound you want first.".into());
@@ -729,7 +738,7 @@ impl SongService {
         let folder = root.join(id);
         loop {
             match process.next(ENGINE_WATCHDOG) {
-                Ok(Output::Event(event)) if event.work_id.as_deref() == Some(id) => {
+                Ok(Output::Event(event)) if concerns(&event, id) => {
                     let terminal =
                         matches!(event.event.as_str(), "completed" | "cancelled" | "failed");
                     self.update(app, id, event.event != "progress", |work| {
@@ -791,6 +800,17 @@ impl SongService {
                 crate::runner::kill_tree(&mut child.held());
             }
         });
+    }
+}
+
+/// Whether an engine event is about the song `id`, which is the one in the engine now.
+/// A request the engine could not read comes back as a failure without its song: only
+/// this song's request is in the engine, so the failure is its, and Aulo says so at once
+/// instead of waiting out the watchdog.
+pub fn concerns(event: &EngineEvent, id: &str) -> bool {
+    match event.work_id.as_deref() {
+        Some(work) => work == id,
+        None => event.event == "failed",
     }
 }
 

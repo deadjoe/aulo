@@ -9,6 +9,7 @@ import {
   saveComposer,
   STYLE_IDEAS,
   styleIdeas,
+  tooLong,
 } from "./composer";
 
 afterEach(() => localStorage.clear());
@@ -59,5 +60,24 @@ describe("lyrics longer than one song", () => {
   });
   it("says nothing before the limit is known", () => {
     expect(lengthNote(lines(200), undefined)).toBeNull();
+  });
+});
+
+describe("text the engine cannot take", () => {
+  it("asks to shorten a style or lyrics past the engine's limits", () => {
+    const fits = { ...EMPTY_REQUEST, style: "a".repeat(1000) };
+    expect(tooLong(fits)).toBeNull();
+    expect(tooLong({ ...fits, style: "a".repeat(1001) })).toBe(
+      "Shorten the style description to 1,000 characters (now 1,001).",
+    );
+    expect(tooLong({ ...fits, lyrics: "x".repeat(16001) })).toBe(
+      "Shorten the lyrics to 16,000 characters.",
+    );
+    expect(
+      tooLong({ ...fits, lyrics: "x".repeat(16001), instrumental: true }),
+    ).toBeNull();
+  });
+  it("counts an emoji as one character, like the engine", () => {
+    expect(tooLong({ ...EMPTY_REQUEST, style: "🎸".repeat(1000) })).toBeNull();
   });
 });

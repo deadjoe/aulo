@@ -45,7 +45,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(bridge.validate_command({"operation": "cancel", "workId": WORK_ID}),
                          "cancel")
         self.assertEqual(bridge.validate_command({"operation": "shutdown"}), "shutdown")
-        for update in [{"style": None}, {"lyrics": "x" * 16001}, {"lyrics": None}, {"outputRoot": "../escape"},
+        for update in [{"style": None}, {"lyrics": "x" * 16001}, {"style": "x" * 1001}, {"lyrics": None}, {"outputRoot": "../escape"},
                        {"style": "", "lyrics": ""}, {"backend": "custom"}, {"abc": "X:1"},
                        {"workId": "../x"}, {"weirdness": 101}, {"styleInfluence": True},
                        {"vocal": "robot"}, {"instrumental": "yes"}, {"lyrics": ""},
@@ -55,7 +55,7 @@ class BridgeTests(unittest.TestCase):
                 bridge.validate_command(request | update)
 
     def test_long_style_survives_the_command_reader(self):
-        style = "warm piano, " * 200
+        style = "warm piano, " * 80
         request = generate_request(BRIDGE.parent, style=style)
         stream = io.BytesIO((json.dumps(request) + "\n").encode())
         commands = bridge.Commands(stream)
@@ -143,9 +143,26 @@ class BridgeTests(unittest.TestCase):
 
     def test_oversized_request_is_rejected(self):
         result = subprocess.run([sys.executable, "-I", str(BRIDGE)],
-                                input=b"x" * 65537 + b"\n", capture_output=True, timeout=10)
+                                input=b"x" * (bridge.MAX_REQUEST_BYTES + 1) + b"\n",
+                                capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(result.stdout)["event"], "failed")
+
+    def test_an_oversized_command_is_one_failure_for_its_song(self):
+        huge = generate_request(BRIDGE.parent, lyrics="x" * (bridge.MAX_REQUEST_BYTES + 10))
+        # Aulo writes compact JSON with its keys in order, so the work id comes last.
+        huge = dict(sorted(huge.items()))
+        nameless = "y" * (2 * bridge.MAX_REQUEST_BYTES + 5)
+        lines = [json.dumps(huge, separators=(",", ":")), nameless,
+                 json.dumps({"operation": "cancel", "workId": WORK_ID})]
+        commands = bridge.Commands(io.BytesIO(("\n".join(lines) + "\n").encode()))
+        commands.begin(WORK_ID)
+        commands.start().thread.join(2)
+        self.assertEqual(commands.queue.get_nowait(), ("invalid", WORK_ID))
+        self.assertEqual(commands.queue.get_nowait(), ("invalid", None))
+        # The rest of each long line is skipped, not read as more commands.
+        self.assertTrue(commands.cancel.is_set())
+        self.assertEqual(commands.queue.get_nowait(), ("shutdown", None))
 
     def test_events_are_versioned(self):
         stream = io.StringIO()
