@@ -253,12 +253,17 @@ async fn inspect_hardware(app: tauri::AppHandle) -> Result<Hardware, String> {
 }
 
 pub(crate) fn collect_hardware(path: std::path::PathBuf) -> Hardware {
-    let mut system = System::new();
-    system.refresh_memory();
-    system.refresh_cpu_all();
-    let disks = Disks::new_with_refreshed_list();
+    // sysinfo answers every question with a Result; an answer it cannot give stays
+    // unknown (no memory reads as too little, so the plan never guesses upward).
+    let system = System::new().ok().map(|mut system| {
+        system.refresh_memory();
+        system.refresh_cpu_all();
+        system
+    });
+    let disks = Disks::new_with_refreshed_list().ok();
     let disk = disks
         .iter()
+        .flat_map(|disks| disks.iter())
         .filter(|d| path.starts_with(d.mount_point()))
         .max_by_key(|d| d.mount_point().as_os_str().len());
     let nvidia = nvidia_gpu();
@@ -266,12 +271,14 @@ pub(crate) fn collect_hardware(path: std::path::PathBuf) -> Hardware {
         platform: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
         chip: system
-            .cpus()
-            .first()
+            .as_ref()
+            .and_then(|s| s.cpus().first())
             .map(|c| c.brand().to_string())
             .unwrap_or_else(|| "Unknown processor".into()),
-        os_version: System::long_os_version(),
-        memory_gi_b: system.total_memory() as f64 / 1_073_741_824.0,
+        os_version: System::long_os_version().ok(),
+        memory_gi_b: system
+            .as_ref()
+            .map_or(0.0, |s| s.total_memory() as f64 / 1_073_741_824.0),
         free_disk_gi_b: disk.map(|d| d.available_space() as f64 / 1_073_741_824.0),
         gpu: nvidia.name,
         gpu_memory_gi_b: nvidia.memory_gi_b,
@@ -440,6 +447,7 @@ mod tests {
         assert_eq!(report.arch, std::env::consts::ARCH);
         assert!(report.memory_gi_b > 0.0);
         assert!(!report.chip.is_empty());
+        assert!(report.os_version.is_some());
         if let Some(free) = report.free_disk_gi_b {
             assert!(free >= 0.0);
         }

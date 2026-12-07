@@ -224,8 +224,14 @@ fn present(
                         let data = args.Request()?.Data()?;
                         data.Properties()?
                             .SetTitle(&HSTRING::from(title.as_str()))?;
-                        let items: windows_collections::IIterable<IStorageItem> =
-                            vec![Some(item.resolve()?)].into();
+                        // SAFETY: the only value is a StorageFile, which Windows marks
+                        // agile (MarshalingBehavior.Agile): it may be used, copied and
+                        // released on any thread or apartment, as the share broker does.
+                        let items = unsafe {
+                            windows_collections::IIterable::<IStorageItem>::from_unchecked(vec![
+                                Some(item.resolve()?),
+                            ])
+                        };
                         data.SetStorageItemsReadOnly(&items)?;
                     }
                     Ok(())

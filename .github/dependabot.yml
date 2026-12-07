@@ -1,0 +1,30 @@
+# Keeps dependencies moving in small, reviewable pull requests: one grouped PR per
+# ecosystem, so a month of updates is one review. Actions are pinned by commit and
+# Dependabot moves the pins. Security updates, when switched on in the repository's
+# settings, do not wait for this schedule. The music engine's Python packages are not
+# listed: scripts/lock_engine.py locks them with hashes, following YuE2 and GROOVE.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: monthly
+    groups:
+      rust:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        update-types: [minor, patch]
