@@ -23,7 +23,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON = "3.12.9"
+PYTHON = "3.12.13"
 GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.10"
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@yue2-v0.1.6"
 GROOVE_VERSION = "1.0.10"
@@ -41,6 +41,8 @@ OVERRIDES = {
 }
 # Small, pure-Python: the GGUF engine converts checkpoints with it.
 EXTRAS = ["gguf>=0.10"]
+# Every package above, resolved and hashed per platform (scripts/lock_engine.py).
+LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
 # release. Windows always uses it; Macs with less than 16 GB of memory do too.
@@ -91,16 +93,16 @@ def site_packages(prefix: Path) -> Path:
     return prefix / "lib" / f"python{PYTHON.rsplit('.', 1)[0]}" / "site-packages"
 
 
-def install(prefix: Path, work: Path) -> None:
+def install(prefix: Path) -> None:
     python = str(interpreter(prefix))
-    overrides = work / "overrides.txt"
-    key = "darwin" if sys.platform == "darwin" else "other"
-    overrides.write_text("\n".join(OVERRIDES[key]) + "\n", encoding="utf-8")
+    lock = LOCKS / ("darwin.txt" if sys.platform == "darwin" else "windows.txt")
     env = os.environ | {"UV_PYTHON_PREFERENCE": "only-system"}
     common = ["--python", python, "--break-system-packages", "--compile-bytecode"]
-    run("uv", "pip", "install", *common, f"yue2-infer @ {YUE2}", *EXTRAS,
-        "--overrides", str(overrides), env=env)
+    # Exactly the locked files: a changed or substituted download fails the build.
+    run("uv", "pip", "install", *common, "--require-hashes", "-r", str(lock), env=env)
+    # YuE2 and GROOVE from their release tags; their dependencies are in the lock.
     # GROOVE without its web UI: only the adapter and engines are imported.
+    run("uv", "pip", "install", *common, "--no-deps", f"yue2-infer @ {YUE2}", env=env)
     run("uv", "pip", "install", *common, "--no-deps", f"yue2-groove @ {GROOVE}", env=env)
 
 
@@ -239,7 +241,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="aulo-engine-") as temp:
         work = Path(temp)
         prefix = standalone_python(work)
-        install(prefix, work)
+        install(prefix)
         prune(prefix)
         trim_bytecode(prefix)
         info = describe(prefix)
