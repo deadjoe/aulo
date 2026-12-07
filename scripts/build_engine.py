@@ -33,13 +33,17 @@ YUE2_VERSION = "0.1.6"
 # for the MPS attention fix. Windows runs no PyTorch model (only the GGUF engine;
 # Torch just answers device questions there), so it takes the same validated 2.14.1
 # instead of upstream's 2.10.0, which has known vulnerabilities (CVE-2025-3000,
-# CVE-2026-4538).
+# CVE-2026-4538). Transformers 5.24.1 replaces YuE2's 4.57.6 pin (the last 4.x, whose
+# advisories are fixed only in 5.x) and accelerate, which YuE2 declares but never
+# imports, is left out, as in GROOVE's overrides (deadjoe/yue2_groove#21).
 OVERRIDES = {
-    "darwin": ["torch==2.14.1", "huggingface-hub==0.36.2", "soundfile==0.14.0",
+    "darwin": ["torch==2.14.1", "transformers==5.24.1", "huggingface-hub==1.33.0",
+               "accelerate; sys_platform == 'never'", "soundfile==0.14.0",
                "safetensors==0.8.0"],
     # Windows runs only the GGUF engine (yue2.cpp brings its own CUDA), so PyPI's
     # CPU-only Torch is all it needs: about 2.5 GB less than a CUDA build.
-    "other": ["torch==2.14.1", "huggingface-hub==0.36.2", "soundfile==0.14.0",
+    "other": ["torch==2.14.1", "transformers==5.24.1", "huggingface-hub==1.33.0",
+              "accelerate; sys_platform == 'never'", "soundfile==0.14.0",
               "safetensors==0.8.0"],
 }
 # Small, pure-Python: the GGUF engine converts checkpoints with it.
