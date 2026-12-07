@@ -51,6 +51,6 @@ The model license is shown as CC BY-NC 4.0 (non-commercial), with a fixed offici
 
 ## Initial hardware targets
 
-Targets: Apple Silicon with 8 GB of memory or more (16 GB and up on the PyTorch engine, below that on the GGUF engine), and x86-64 Windows with an NVIDIA GPU of at least 8 GB (GGUF engine only). These do not guarantee performance or compatibility. No AMD, Intel GPU, CPU-only, Intel Mac, or Windows ARM support is promised.
+Targets: Apple Silicon with 8 GB of memory or more (24 GB and up on the PyTorch engine, below that on the GGUF engine), and x86-64 Windows with an NVIDIA GPU of at least 8 GB (GGUF engine only). These do not guarantee performance or compatibility. No AMD, Intel GPU, CPU-only, Intel Mac, or Windows ARM support is promised.
 
 Only a computer the engine plan accepts is offered the music models, and only the set its engine runs. Creating needs verified models and a ready engine. Runtime choices belong to the native plan and the engine, never to settings people see.

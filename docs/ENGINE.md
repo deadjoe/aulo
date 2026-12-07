@@ -48,10 +48,12 @@ Aulo decides the engine from the hardware, never from a person's choice (`src-ta
 
 | Computer                               | Engine                                                                                              |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Mac, Apple silicon, 16 GB or more      | PyTorch on MPS (GROOVE's reference engine)                                                          |
-| Mac, Apple silicon, 8–15 GB            | GGUF Q8_0 on Metal; 8 GB machines get GROOVE's 12 288-token context (songs up to about 4.9 minutes) |
+| Mac, Apple silicon, 24 GB or more      | PyTorch on MPS (GROOVE's reference engine)                                                          |
+| Mac, Apple silicon, 8–23 GB            | GGUF Q8_0 on Metal; 8 GB machines get GROOVE's 12 288-token context (songs up to about 4.9 minutes) |
 | Windows, NVIDIA card with 8 GB or more | GGUF Q8_0 on CUDA, the same small context on 8 GB cards; Windows uses only this engine              |
 | Anything else                          | Not supported, said plainly in setup                                                                |
+
+PyTorch on MPS peaks at about 10 GiB of GPU memory for a song. macOS lets the GPU use about two thirds of memory on Macs up to 32 GB, and Aulo's watermark (0.8) caps PyTorch at 80% of that: about 8.5 GiB on a 16 GB Mac, 9.6 GiB at 18 GB and 12.8 GiB at 24 GB. With those caps simulated on a 64 GB Mac, the 16 GB cap ran out of memory when the semantic stage allocated its cache, and the 24 GB cap finished a 3:39 song at a 9.96 GiB peak (`docs/VALIDATION.md`). Macs under 24 GB therefore use the GGUF engine.
 
 The bridge receives the plan as `AULO_ENGINE` (and `YUE2_GROOVE_GGUF_MAX_SEQ` for the small context) and runs exactly that engine; if the GGUF binaries are missing it reports a damaged install rather than switching engines. Without a plan (development) it falls back to GROOVE's `BACKEND=auto`. Development builds can force an engine with `AULO_FORCE_ENGINE=gguf|torch`.
 

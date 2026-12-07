@@ -7,6 +7,14 @@
 - Component tests: the clock and time left under a song being made, the first-song note, and the lyrics length note.
 - Not covered: the reasons against real failures on real hardware (the patterns follow the error texts in GROOVE, PyTorch and yue2.cpp); the ProgramData folder on a real Windows account with a non-ASCII name.
 
+## PyTorch memory on 16 GB and 24 GB Macs — 2026-12-07
+
+- On a 64 GB Apple silicon Mac (MPS recommended maximum 51.84 GiB), the bundled engine (GROOVE 1.0.10, torch 2.14.1) ran Aulo's bridge with the PyTorch engine, one about 75-line song, seed 12345, with `PYTORCH_MPS_HIGH_WATERMARK_RATIO` lowered to the cap a smaller Mac gets.
+- 16 GB cap (8.53 GiB): out of memory after 114 s, when the semantic stage allocated its KV cache (8.52 GiB allocated). The model alone took 5.94 GiB.
+- 24 GB cap (12.8 GiB): finished in 1177 s, a 3:39 song, peak 9.96 GiB driver memory, 9.41 GiB allocated.
+- The plan now gives Macs under 24 GB the GGUF engine.
+- Not covered: a real 16, 18 or 24 GB Mac; a full six-minute song under the 24 GB cap; the GGUF engine's peak on a 16 GB Mac.
+
 ## One set of models, Windows engine — 2026-10-19
 
 - Native tests: a plan once found never changes during a run; a computer without one is looked at again after 30 seconds or at once on Check again. Moving to a new model set reuses files of the same place and size, leaves a changed file to be downloaded, and deletes the earlier folder; clearing old sets keeps the folder in use and removes a link without following it.
