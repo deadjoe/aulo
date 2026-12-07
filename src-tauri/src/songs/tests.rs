@@ -687,6 +687,66 @@ fn the_usual_time_comes_from_the_last_songs_this_computer_finished() {
 }
 
 #[test]
+fn the_expected_time_follows_the_length_of_the_lyrics() {
+    let lyrics = |lines: usize| {
+        let mut text = String::from("[Verse]\n");
+        for i in 0..lines {
+            text.push_str(&format!("line {i}\n"));
+        }
+        text
+    };
+    // 20 lines: 96 s estimated; it came out 120 s long and took 600 s (5 s per second).
+    let made = |finished: u64, lines: usize, duration: f64, run: u64, instrumental: bool| Work {
+        started_ms: Some(finished - run),
+        finished_ms: Some(finished),
+        duration: Some(duration),
+        request: SongRequest {
+            lyrics: lyrics(lines),
+            instrumental,
+            ..request()
+        },
+        ..work(ID, SongState::Completed)
+    };
+    let works = [
+        made(1_000_000, 20, 120.0, 600_000, false),
+        made(2_000_000, 20, 120.0, 600_000, false),
+        made(3_000_000, 0, 150.0, 750_000, true),
+    ];
+    let ask = |lines: usize, instrumental: bool| SongRequest {
+        lyrics: lyrics(lines),
+        instrumental,
+        ..request()
+    };
+    assert_eq!(estimated_seconds(&lyrics(20)), 96.0);
+    // More lines, more music, more time: 40 lines are 186 s estimated, 232.5 s made.
+    assert_eq!(
+        expected_run_ms(&works, &ask(20, false), None),
+        Some(600_000)
+    );
+    assert_eq!(
+        expected_run_ms(&works, &ask(40, false), None),
+        Some(1_162_500)
+    );
+    // Never longer than this computer makes a song.
+    assert_eq!(
+        expected_run_ms(&works, &ask(200, false), Some(360)),
+        Some(1_800_000)
+    );
+    // Instrumentals are as long as the last ones were.
+    assert_eq!(expected_run_ms(&works, &ask(0, true), None), Some(750_000));
+    // Without a measure, the usual time; without any song, nothing.
+    let older = [Work {
+        duration: None,
+        ..made(1_000_000, 20, 1.0, 300_000, false)
+    }];
+    assert_eq!(
+        expected_run_ms(&older, &ask(40, false), None),
+        Some(300_000)
+    );
+    assert_eq!(expected_run_ms(&[], &ask(40, false), None), None);
+}
+
+#[test]
 fn every_reason_aulo_accepts_is_one_the_engine_sends_and_explained() {
     // runtime/tests checks the other direction: every reason bridge.py sends is here.
     let bridge = include_str!("../../../runtime/bridge.py");

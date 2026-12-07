@@ -67,6 +67,47 @@ jobs:
           '{"protocolVersion":3,"operation":"probe"}' |
             & (Join-Path $dir engine/python/python.exe) -I runtime/bridge.py
           if ($LASTEXITCODE -ne 0) { throw "the installed engine did not start" }
+      - name: Uninstall keeps models unless the app data goes too, and then takes them all
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "Aulo install"
+          $uninstaller = Join-Path $dir "uninstall.exe"
+          $data = Join-Path $env:LOCALAPPDATA "studio.aulo.desktop"
+          # Models in Aulo's own data folder, and in ProgramData as a Windows account
+          # named in another script gets them (models_home in src-tauri/src/models.rs).
+          $own = Join-Path $data "models/yue2-test/weights.bin"
+          # Backslashes, as Aulo writes the path (the uninstaller splits on them).
+          $shared = [IO.Path]::GetFullPath((Join-Path $env:ProgramData "Aulo/0123456789abcdef/models"))
+          $sharedFile = Join-Path $shared "yue2-test/weights.bin"
+          $otherAccount = Join-Path $env:ProgramData "Aulo/fedcba9876543210/models/yue2-test/weights.bin"
+          $stray = Join-Path $env:ProgramData "Aulo-not-ours/models/keep.bin"
+          foreach ($file in $own, $sharedFile, $otherAccount, $stray) {
+            New-Item -ItemType File -Force $file | Out-Null
+          }
+          [IO.File]::WriteAllText((Join-Path $data "models-home.txt"), $shared)
+          function Uninstall($arguments) {
+            # _?= runs the uninstaller in place, so Start-Process waits for it.
+            $run = Start-Process -Wait -PassThru -FilePath $uninstaller -ArgumentList "$arguments _?=$dir"
+            if ($run.ExitCode -ne 0) { throw "the uninstaller ($arguments) exited with $($run.ExitCode)" }
+          }
+          function Expect($path, $present) {
+            if ((Test-Path $path) -ne $present) { throw "$path present: $(Test-Path $path), expected $present" }
+          }
+          Uninstall "/S"
+          Expect $own $true; Expect $sharedFile $true
+          Uninstall "/S /UPDATE /DELETEAPPDATA"
+          Expect $own $true; Expect $sharedFile $true
+          Uninstall "/S /DELETEAPPDATA"
+          Expect $data $false
+          Expect $shared $false
+          Expect (Split-Path $shared) $false
+          # Another account's models and anything not Aulo's stay.
+          Expect $otherAccount $true; Expect $stray $true
+          # A note naming a folder that is not Aulo's own is ignored.
+          New-Item -ItemType File -Force $own | Out-Null
+          [IO.File]::WriteAllText((Join-Path $data "models-home.txt"), [IO.Path]::GetFullPath((Split-Path $stray)))
+          Uninstall "/S /DELETEAPPDATA"
+          Expect $stray $true
       - uses: actions/upload-artifact@v7
         with:
           name: Aulo-windows-x64

@@ -415,8 +415,29 @@ fn an_update_to_new_models_reuses_unchanged_files_and_leaves_one_set() {
     let mut m = catalog(same.clone());
     m.files.push(changed.clone());
 
+    // Before: only the changed file needs to come, and the old set's space is freed
+    // first (17 bytes handed over, 16 + 16 deleted).
+    assert_eq!(
+        space_for(base, &root, &m),
+        Space {
+            present: 0,
+            reused: 17,
+            freed: 32,
+            older: true
+        }
+    );
+
     adopt_previous(base, &root, &m).unwrap();
 
+    assert_eq!(
+        space_for(base, &root, &m),
+        Space {
+            present: 17,
+            reused: 0,
+            freed: 0,
+            older: false
+        }
+    );
     assert_eq!(
         fs::read(root.join(&same.path)).unwrap(),
         b"unchanged weights"
@@ -662,4 +683,24 @@ fn quitting_asks_only_while_the_models_download() {
     assert!(downloading(&state));
     drop(BusyGuard(state.clone()));
     assert!(!downloading(&state));
+}
+
+#[test]
+fn the_uninstaller_note_exists_only_for_models_outside_the_data_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("data");
+    let note = base.join(MODELS_HOME_NOTE);
+    note_models_home(&base);
+    if models_home(&base) == base.join("models") {
+        assert!(!note.exists());
+        fs::create_dir_all(&base).unwrap();
+        fs::write(&note, "C:\\ProgramData\\Aulo\\0123456789abcdef\\models").unwrap();
+        note_models_home(&base);
+        assert!(!note.exists(), "a stale note is removed");
+    } else {
+        assert_eq!(
+            fs::read_to_string(&note).unwrap(),
+            models_home(&base).to_string_lossy()
+        );
+    }
 }

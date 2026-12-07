@@ -34,6 +34,8 @@ const engine = (
 const plan: models.ModelPlan = {
   label: "Music models",
   totalBytes: 7794565436,
+  downloadBytes: 7794565436,
+  replacesOlder: false,
   requiredFreeBytes: 8331436348,
   freeBytes: 100000000000,
   destination: "/aulo/models",
@@ -80,6 +82,18 @@ describe("native model preparation", () => {
     await user.click(screen.getByRole("checkbox"));
     await user.click(download);
     expect(models.downloadModels).toHaveBeenCalledWith(true);
+  });
+  it("says when new models replace an older set and counts only what changed", async () => {
+    vi.mocked(models.getModelPlan).mockResolvedValue({
+      ...plan,
+      downloadBytes: 1_250_000_000,
+      replacesOlder: true,
+      requiredFreeBytes: 536_870_912,
+    });
+    render(<ModelsPanel />);
+    expect(await screen.findByText(/uses updated music models/)).toBeVisible();
+    expect(screen.getByText("1.25 GB")).toBeVisible();
+    expect(screen.queryByText("7.79 GB")).not.toBeInTheDocument();
   });
   it("does not start a download when free space is insufficient", async () => {
     vi.mocked(models.getModelPlan).mockResolvedValue({
