@@ -24,9 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.10"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.16"
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@yue2-v0.1.6"
-GROOVE_VERSION = "1.0.10"
+GROOVE_VERSION = "1.0.16"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
@@ -52,13 +52,14 @@ EXTRAS = ["gguf>=0.10"]
 LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
-# release. Windows always uses it; 16–23 GB Macs do too.
-YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.10"
+# release. Windows always uses it; 16–23 GB Macs do too. GROOVE 1.0.16 still pins e8b39f7:
+# the same source as 1.0.10's assets, rebuilt by its release workflow.
+YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.16"
 YUE2CPP_ASSETS = {
     "darwin": ("yue2cpp-e8b39f7-macos-arm64-metal.tar.gz",
-               "10e9d1897be9d02de2bd0298bb01b6e31a78eb62ce47b159a5f41d386e0b0a61"),
+               "7719221c8bcc7faaa041e139c204d91e88acd647a4296ec7fe24964eafb06c62"),
     "win32": ("yue2cpp-e8b39f7-windows-x64.zip",
-              "05739b4c787ba0e6f21bed7498b6f311e3eeb4e8f2b3c508f4630849838fcf1b"),
+              "1541f4a91d5e5b7c9d856d9046527e339c615d673111de23f3fa9a62aeecce43"),
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")
@@ -145,7 +146,7 @@ def prune(prefix: Path) -> None:
 # Imported when the engine starts and loads the model; their bytecode is kept.
 WARM_IMPORTS = (
     "import torch, transformers, soundfile, numpy, safetensors;"
-    "from yue2_groove import adapter, gguf_engine; adapter._require();"
+    "from yue2_groove import adapter, gguf_engine, instrumental; adapter._require();"
     "import yue2, yue2.pipeline, yue2.nar, yue2.modeling_vae, yue2.sampling, yue2.protocol"
 )
 
@@ -230,6 +231,14 @@ def describe(prefix: Path) -> dict:
     # The adapter must import without the web UI being installed.
     subprocess.run([python, "-I", "-c", "from yue2_groove import adapter, gguf_engine;"
                     "adapter._require()"], check=True, env=quiet)
+    # Instrumentals need GROOVE's vendored score helpers (package data): move the vocal
+    # line of GROOVE's own example score, as an instrumental song does.
+    subprocess.run([python, "-I", "-c", "import pathlib, yue2_groove;"
+                    "from yue2_groove import instrumental;"
+                    "score = pathlib.Path(yue2_groove.__file__).with_name('examples');"
+                    "moved, record = instrumental.convert((score / 'melody.abc').read_text());"
+                    "assert record['vocal_notes_after'] == 0 and record['vocal_notes_before'] > 0"],
+                   check=True, env=quiet)
     return {"schemaVersion": 1, "platform": f"{sys.platform}-{platform.machine().lower()}",
             "python": PYTHON, **versions}
 

@@ -21,7 +21,7 @@ Future integration boundary
                               YuE2 / GGUF
 ```
 
-`src/lib/songs.ts` is the UI's contract with the native song service, and `src/lib/core.ts` covers engine inspection. The service runs one song at a time through the private bridge and emits `song-updated` events. Runtime distribution is not implemented. See [engine integration](ENGINE.md).
+`src/lib/songs.ts` is the UI's contract with the native song service, and `src/lib/core.ts` covers engine inspection. The service runs one song at a time through the private bridge and emits `song-updated` events. The engine ships inside the app (`scripts/build_engine.py`). See [engine integration](ENGINE.md).
 
 `src/lib/hardware.ts` separates native observations from provisional eligibility. Native inspection performs no downloads, model loading, or environment modification. On Windows, `nvidia-smi` has a five-second timeout; memory from multiple devices is never summed. Failure to detect a GPU means unknown rather than a CPU fallback.
 

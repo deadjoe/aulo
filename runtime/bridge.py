@@ -23,7 +23,7 @@ import threading
 import traceback
 
 PROTOCOL_VERSION = 3
-GROOVE_VERSION = "1.0.10"
+GROOVE_VERSION = "1.0.16"
 YUE_VERSION = "0.1.6"
 # One generate line at its longest (every lyric character escaped to six bytes, long
 # folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).
@@ -47,20 +47,18 @@ SEMANTIC_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 100, "repetitio
 MEMORY_BUDGET_GIB = 24
 ODE_STEPS = 32
 
-# The community recipe recorded in GROOVE's EXCLUDE_INSTRUMENTAL_RESEARCH.md: YuE2 has no
-# instrumental switch, so ask with empty sections and no-vocal hints. Best effort only.
-INSTRUMENTAL_LYRICS = "[Verse]\n\n[Chorus]\n\n[Bridge]\n\n[Outro]\n"
-INSTRUMENTAL_HINTS = ("instrumental", "no vocals")
+# Instrumentals are GROOVE's INSTRUMENTAL (yue2_groove.instrumental, upstream's yue2-music
+# skill recipe): YuE2 plans the score, its Vocal line moves to the instrument part, and the
+# fixed score is rendered. GROOVE also rewrites the style (voice parts out, no-voice
+# conditions in) and chooses the lyrics (section tags only). Best effort: fewer vocals,
+# never a guarantee. One re-plan with the next seed, then GROOVE's plain recipe.
+INSTRUMENTAL_REPLANS = 1
 VOCAL_HINTS = {"female": "female vocal", "male": "male vocal"}
-# The same recipe asks for no vocal words in the style. Only style parts that plainly
-# describe a voice are dropped; instruments, moods and genres stay as written.
+# Style parts that name a voice: with a chosen voice, those of the other gender go.
 VOICE_WORDS = re.compile(
     r"\b(vocals?|vocalists?|voices?|singers?|singing|sung|sings?|choirs?|choral|rap|rapping"
     r"|rappers?|humming|scat|falsetto|a ?cappella|acapella|spoken|lyrics?)\b",
     re.IGNORECASE)
-# Language tags name the sung language; dropped only when a style part is just that.
-LANGUAGES = {"english", "chinese", "mandarin", "cantonese", "japanese", "korean", "spanish",
-             "french", "german", "italian", "portuguese", "russian"}
 GENDER_WORDS = {
     "female": re.compile(r"\b(female|woman|women|girls?|feminine)\b", re.IGNORECASE),
     "male": re.compile(r"\b(male|man|men|boys?|masculine)\b", re.IGNORECASE),
@@ -137,37 +135,31 @@ def without_parts(style, drop):
     return ", ".join(kept)
 
 
-def is_voice_part(part):
-    return bool(VOICE_WORDS.search(part)) or part.lower() in LANGUAGES
-
-
 def song_texts(request):
-    """The style and lyrics strings the engine receives for Aulo's simple controls."""
+    """The style and lyrics strings the engine receives for Aulo's simple controls.
+
+    An instrumental gives back the style as written and no lyrics: GROOVE's INSTRUMENTAL
+    makes the score request from them (``Engine.generate``)."""
     style = request.get("style", "").strip()
-    hints = []
-    if request.get("instrumental"):
-        style = without_parts(style, is_voice_part)
-        hints.extend(INSTRUMENTAL_HINTS)
-        lyrics = INSTRUMENTAL_LYRICS
-    else:
-        lyrics = request.get("lyrics", "").strip()
-        if not lyrics:
-            raise ValueError("Add lyrics, or choose an instrumental.")
-        # The model expects section labels; plain verses become one verse.
-        if not any(line.lstrip().startswith("[") for line in lyrics.splitlines()):
-            lyrics = f"[Verse]\n{lyrics}"
-        vocal = request.get("vocal")
-        if vocal in VOCAL_HINTS:
-            # The chosen voice wins over a voice of the other gender named in the style.
-            other = GENDER_WORDS["male" if vocal == "female" else "female"]
-            style = without_parts(
-                style, lambda part: bool(other.search(part) and VOICE_WORDS.search(part)))
-            hints.append(VOCAL_HINTS[vocal])
-    # Only add hints the style does not already say.
-    hints = [hint for hint in hints if hint not in style.lower()]
-    style = ", ".join(part for part in [style, *hints] if part)
     if not style:
         raise ValueError("Describe the sound you want.")
+    if request.get("instrumental"):
+        return style, ""
+    lyrics = request.get("lyrics", "").strip()
+    if not lyrics:
+        raise ValueError("Add lyrics, or choose an instrumental.")
+    # The model expects section labels; plain verses become one verse.
+    if not any(line.lstrip().startswith("[") for line in lyrics.splitlines()):
+        lyrics = f"[Verse]\n{lyrics}"
+    vocal = request.get("vocal")
+    if vocal in VOCAL_HINTS:
+        # The chosen voice wins over a voice of the other gender named in the style.
+        other = GENDER_WORDS["male" if vocal == "female" else "female"]
+        style = without_parts(
+            style, lambda part: bool(other.search(part) and VOICE_WORDS.search(part)))
+        # Only add the hint when the style does not already say it.
+        if VOCAL_HINTS[vocal] not in style.lower():
+            style = ", ".join(part for part in [style, VOCAL_HINTS[vocal]] if part)
     return style, lyrics
 
 
@@ -357,10 +349,6 @@ class Engine:
                 cfg_scale=cfg_scale(request.get("styleInfluence", 50)), id=request["workId"],
             )
             abc_sampling = adapter.sampling(**ABC_SAMPLING)
-            semantic = adapter.sampling(**(SEMANTIC_SAMPLING | {
-                "temperature": semantic_temperature(request.get("weirdness", 50))}))
-            semantic = fit_semantic_budget(adapter, gguf_engine, pipe, song_request,
-                                           abc_sampling, semantic)
             report("progress", stage="writing")
             stages = {"abc": "writing", "semantic": "performing"}
             state = {"stage": "writing", "tokens": 0}
@@ -378,6 +366,21 @@ class Engine:
                 if name:
                     report("progress", stage=name, completed=done, total=total)
 
+            if request.get("instrumental"):
+                # GROOVE writes the score first (the "writing" stage), moves its melody to
+                # the instruments, and the render below plays that score as given.
+                from yue2_groove import instrumental
+
+                prepared = instrumental.prepare(
+                    pipe, song_request, abc_sampling=abc_sampling, cancelled=cancelled,
+                    on_token=on_token, retries=INSTRUMENTAL_REPLANS,
+                )
+                instrumental.save(prepared, work)
+                song_request = prepared.request
+            semantic = adapter.sampling(**(SEMANTIC_SAMPLING | {
+                "temperature": semantic_temperature(request.get("weirdness", 50))}))
+            semantic = fit_semantic_budget(adapter, gguf_engine, pipe, song_request,
+                                           abc_sampling, semantic)
             song = adapter.generate(
                 pipe, song_request, abc_sampling=abc_sampling, semantic_sampling=semantic,
                 cancelled=cancelled, on_token=on_token, on_progress=on_progress,

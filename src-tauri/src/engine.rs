@@ -112,7 +112,7 @@ struct Probe {
 /// The YUE2 // GROOVE and YuE2 releases Aulo is built and tested with. The engine build,
 /// the bridge and the model manifests name the same releases; a test keeps them in step,
 /// so a groove upgrade cannot leave one of them behind.
-pub const GROOVE_VERSION: &str = "1.0.10";
+pub const GROOVE_VERSION: &str = "1.0.16";
 pub const YUE_VERSION: &str = "0.1.6";
 
 fn parse_probe(bytes: &[u8]) -> Result<EngineStatus, String> {
@@ -368,7 +368,7 @@ mod tests {
 
     use super::*;
 
-    const GOOD: &str = r#"{"protocolVersion":3,"event":"probe","engineVersion":"1.0.10","yueVersion":"0.1.6","device":"mps","backend":"torch"}"#;
+    const GOOD: &str = r#"{"protocolVersion":3,"event":"probe","engineVersion":"1.0.16","yueVersion":"0.1.6","device":"mps","backend":"torch"}"#;
 
     #[test]
     fn the_engine_never_writes_bytecode_and_always_speaks_utf8() {
@@ -433,7 +433,7 @@ mod tests {
     fn rejects_noise_wrong_versions_and_unknown_backends() {
         for bad in [
             format!("log\n{GOOD}"),
-            GOOD.replace("1.0.10", "1.0.11"),
+            GOOD.replace("1.0.16", "1.0.17"),
             GOOD.replace("\"torch\"", "\"vllm\""),
             GOOD.replace("\"probe\"", "\"completed\""),
             GOOD.replace(":3,", ":2,"),

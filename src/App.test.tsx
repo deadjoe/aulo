@@ -122,7 +122,9 @@ describe("create panel", () => {
     expect(screen.getByLabelText("Lyrics")).toBeVisible();
     await user.click(screen.getByRole("switch", { name: "Instrumental" }));
     expect(screen.queryByLabelText("Lyrics")).not.toBeInTheDocument();
-    expect(screen.getByText(/can still add a little humming/)).toBeVisible();
+    expect(
+      screen.getByText(/One can still slip in now and then/),
+    ).toBeVisible();
     expect(screen.queryByText(/ABC|seed|CFG/i)).not.toBeInTheDocument();
     view.unmount();
     render(<App />);

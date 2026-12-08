@@ -1,5 +1,14 @@
 # Validation record
 
+## Instrumentals through GROOVE 1.0.16 — 2026-12-08
+
+- The engine installs GROOVE 1.0.16 (from 1.0.10) and the yue2.cpp files attached to its release. The yue2.cpp pin is unchanged (e8b39f7); the release workflow rebuilt the files, and the Windows archive holds the same 25 files as 1.0.10's. The engine locks do not change, because GROOVE is installed without its dependencies. The model manifests only record the new version, so installed models stay ready and nothing is downloaded again.
+- Instrumentals now go through GROOVE's INSTRUMENTAL, which follows the recipe in upstream's yue2-music skill: YuE2 writes the score, its vocal line moves to the instruments, and that score is rendered. If a score is cut off or cannot be converted, it is written once more with the next seed; if that fails too, GROOVE's plain recipe is used. `instrumental.json` and the planned score are saved with the song.
+- GROOVE's two blind listening rounds (deadjoe/yue2_groove#24, 12 styles, same seed): a voice was heard in 5 of 12 songs, against 8 of 12 with the plain recipe that Aulo used before. Ambient, EDM and epic trailer styles still leak. Aulo already renders at CFG 1.5 (the default Style influence), which the second round found slightly better than CFG off (5 against 7 of 10). The Create note says a voice can still slip in, and to create the song again if it does.
+- Bridge tests: the score request is made from the style as written, with no words; GROOVE's prepare gets the cancel check, the token reports and one re-plan; the saved files go into the song's folder; the song budget and the render use the prepared score; stopping while the score is written marks the song as stopped. A check with the real GROOVE 1.0.16 module (YuE2's planning and rendering faked) moved all 56 vocal notes of GROOVE's example score and wrote `instrumental.json` and `instrumental/plan.abc` next to the audio.
+- The engine build checks that GROOVE's score helpers shipped, by converting GROOVE's example score after pruning.
+- Not tried yet: a real instrumental in an installed Aulo on a Mac (both engines) and on Windows.
+
 ## Transformers 5 in the engine — 2026-12-07
 
 - The engine locks take Transformers 5.24.1 in place of YuE2's 4.57.6 pin, Hub 1.33.0 and tokenizers 0.23.3, and leave out accelerate, which YuE2 declares but never imports; the same overrides as GROOVE (deadjoe/yue2_groove#21). `pip-audit` finds no known vulnerabilities in either lock, so `security.yml` no longer accepts any.
