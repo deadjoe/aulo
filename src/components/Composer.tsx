@@ -436,8 +436,9 @@ export default function Composer({
         )}
         {request.instrumental && (
           <p className="soft-note">
-            Aulo asks for no vocals. The music model can still add a little
-            humming now and then.
+            Aulo writes the music without a vocal part, so most takes have no
+            voice. One can still slip in now and then, most often in ambient,
+            EDM and epic styles. If you hear one, create the song again.
           </p>
         )}
       </div>

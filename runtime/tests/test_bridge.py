@@ -73,10 +73,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(bridge.semantic_temperature(0), 0.85)
         self.assertEqual(bridge.semantic_temperature(100), 1.25)
 
-    def test_song_texts_follow_the_instrumental_recipe_and_vocal_hints(self):
-        style, lyrics = bridge.song_texts({"style": "lofi", "instrumental": True, "vocal": "female"})
-        self.assertEqual(style, "lofi, instrumental, no vocals")
-        self.assertIn("[Chorus]", lyrics)
+    def test_song_texts_add_vocal_hints_and_leave_instrumentals_to_groove(self):
         style, lyrics = bridge.song_texts({"style": "pop", "lyrics": "hello", "vocal": "male"})
         self.assertEqual(style, "pop, male vocal")
         self.assertEqual(lyrics, "[Verse]\nhello")
@@ -84,18 +81,16 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(style, "Pop, Female Vocal")
         _, lyrics = bridge.song_texts({"style": "pop", "lyrics": "[Chorus]\nhey"})
         self.assertEqual(lyrics, "[Chorus]\nhey")
-
-    def test_instrumentals_drop_only_style_parts_that_describe_a_voice(self):
-        style, _ = bridge.song_texts({
-            "style": "dreamy indie pop, Female Vocal, airy choir\nwarm analog synths, English, "
-                     "rap verses, lyrical piano, 92 bpm, tape hum",
-            "instrumental": True})
-        self.assertEqual(style, "dreamy indie pop, warm analog synths, lyrical piano, 92 bpm, "
-                                "tape hum, instrumental, no vocals")
-        style, _ = bridge.song_texts({"style": "lofi, chinese guzheng", "instrumental": True})
-        self.assertEqual(style, "lofi, chinese guzheng, instrumental, no vocals")
-        style, _ = bridge.song_texts({"style": "soft male vocals", "instrumental": True})
-        self.assertEqual(style, "instrumental, no vocals")
+        with self.assertRaisesRegex(ValueError, "lyrics"):
+            bridge.song_texts({"style": "pop", "lyrics": "  "})
+        # An instrumental keeps the style as written and sends no words: GROOVE's
+        # INSTRUMENTAL rewrites the style and picks the section tags (Engine.generate).
+        style, lyrics = bridge.song_texts({"style": " lofi, Female Vocal ", "instrumental": True,
+                                           "vocal": "male", "lyrics": "[Verse]\nla la"})
+        self.assertEqual((style, lyrics), ("lofi, Female Vocal", ""))
+        for request in ({"style": " ", "instrumental": True}, {"style": "", "lyrics": "x"}):
+            with self.assertRaisesRegex(ValueError, "Describe the sound"):
+                bridge.song_texts(request)
 
     def test_the_chosen_voice_replaces_the_other_gender_in_the_style(self):
         style, _ = bridge.song_texts(
@@ -233,7 +228,9 @@ class BridgeTests(unittest.TestCase):
         soundfile = Mock()
         soundfile.info.return_value = types.SimpleNamespace(frames=48000, samplerate=48000,
                                                             duration=1.0)
-        modules = {"yue2_groove": types.SimpleNamespace(adapter=adapter, gguf_engine=gguf),
+        instrumental = Mock()
+        modules = {"yue2_groove": types.SimpleNamespace(adapter=adapter, gguf_engine=gguf,
+                                                        instrumental=instrumental),
                    "soundfile": soundfile}
         return adapter, gguf, soundfile, modules
 
@@ -257,6 +254,8 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(adapter.song_request.call_args.kwargs["cfg_scale"], 1.5)
                 self.assertEqual(adapter.song_request.call_args.kwargs["seed"], 1234)
                 self.assertEqual(adapter.sampling.call_args_list[1].kwargs["temperature"], 1.25)
+                self.assertEqual(adapter.song_request.call_args.kwargs["lyrics"], "[Verse]\na line")
+                modules["yue2_groove"].instrumental.prepare.assert_not_called()
                 # The loaded model is reused for the next song.
                 soundfile.info.side_effect = RuntimeError("invalid audio")
                 with self.assertRaises(RuntimeError):
@@ -266,6 +265,70 @@ class BridgeTests(unittest.TestCase):
                 adapter.close_pipeline.assert_called_once_with("pipeline")
                 pending = json.loads((work / "pending.json").read_text())
                 self.assertEqual(pending["state"], "failed")
+
+    def instrumental_run(self, directory, prepare=None):
+        root = Path(directory)
+        (root / "YuE2-3B").mkdir()
+        (root / "YuE2-Vae").mkdir()
+        adapter, gguf, _, modules = self.fake_engine()
+        adapter.load_pipeline.return_value = (types.SimpleNamespace(tokenizer="tokenizer"),
+                                              "bfloat16")
+        adapter.song_request.return_value = "typed-request"
+        adapter.sampling.side_effect = lambda **fields: types.SimpleNamespace(**fields)
+        instrumental = modules["yue2_groove"].instrumental
+        instrumental.prepare.side_effect = prepare or (
+            lambda *args, **kwargs: types.SimpleNamespace(request="score-request"))
+        return adapter, gguf, instrumental, modules
+
+    def test_instrumentals_render_the_score_groove_prepares(self):
+        events = []
+
+        def prepare(pipe, request, **kwargs):
+            kwargs["on_token"]("abc", None, bridge.HEARTBEAT_TOKENS)  # the score is written
+            return types.SimpleNamespace(request="score-request")
+
+        with tempfile.TemporaryDirectory() as directory:
+            adapter, gguf, instrumental, modules = self.instrumental_run(directory, prepare)
+            request = generate_request(directory, style="lofi, female vocal", lyrics="",
+                                       instrumental=True, vocal="female", seed=7)
+            cancelled = Mock(return_value=False)
+            with patch.dict(sys.modules, modules):
+                bridge.Engine({"device": "mps", "backend": "torch"}).generate(
+                    request, lambda event, **fields: events.append(fields.get("stage")), cancelled)
+            typed = adapter.song_request.call_args.kwargs
+            self.assertEqual((typed["style"], typed["lyrics"], typed["cot"], typed["seed"]),
+                             ("lofi, female vocal", "", "full", 7))
+            pipe, plan = instrumental.prepare.call_args.args
+            options = instrumental.prepare.call_args.kwargs
+            self.assertEqual((pipe.tokenizer, plan), ("tokenizer", "typed-request"))
+            self.assertEqual(options["retries"], bridge.INSTRUMENTAL_REPLANS)
+            self.assertEqual(options["retries"], 1)
+            self.assertIs(options["cancelled"], cancelled)
+            self.assertEqual(options["abc_sampling"].max_tokens, bridge.ABC_SAMPLING["max_tokens"])
+            prepared, work = instrumental.save.call_args.args
+            self.assertEqual(prepared.request, "score-request")
+            self.assertEqual(work, Path(directory) / "works" / WORK_ID)
+            # The song budget and the render both use the score GROOVE prepared.
+            self.assertEqual(gguf.semantic_budget.call_args.args[0], "score-request")
+            self.assertEqual(adapter.generate.call_args.args[1], "score-request")
+            self.assertIs(adapter.generate.call_args.kwargs["cancelled"], cancelled)
+            self.assertEqual(events[:3], ["preparing", "writing", "writing"])
+            self.assertFalse((work / "pending.json").exists())
+
+    def test_an_instrumental_stopped_while_its_score_is_written_is_cancelled(self):
+        for error, state in ((InterruptedError("Cancelled"), "cancelled"),
+                             (ValueError("score"), "failed")):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
+                adapter, _, instrumental, modules = self.instrumental_run(directory)
+                instrumental.prepare.side_effect = error
+                request = generate_request(directory, lyrics="", instrumental=True)
+                with patch.dict(sys.modules, modules), self.assertRaises(type(error)):
+                    bridge.Engine({"device": "mps", "backend": "torch"}).generate(
+                        request, Mock(), lambda: False)
+                adapter.generate.assert_not_called()
+                instrumental.save.assert_not_called()
+                pending = Path(directory) / "works" / WORK_ID / "pending.json"
+                self.assertEqual(json.loads(pending.read_text())["state"], state)
 
     def test_gguf_engine_is_opened_through_groove(self):
         with tempfile.TemporaryDirectory() as directory:
