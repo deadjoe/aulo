@@ -1724,13 +1724,13 @@ pub fn remove_from_playlist(
 }
 
 /// A small counting gate: at most `limit` holders at once.
-struct Turns {
+pub(crate) struct Turns {
     limit: usize,
     taken: Mutex<usize>,
     freed: Condvar,
 }
 
-struct Turn(&'static Turns);
+pub(crate) struct Turn(&'static Turns);
 
 impl Turns {
     const fn new(limit: usize) -> Self {
@@ -1741,7 +1741,7 @@ impl Turns {
         }
     }
 
-    fn take(&'static self) -> Turn {
+    pub(crate) fn take(&'static self) -> Turn {
         let mut taken = self.taken.held();
         while *taken >= self.limit {
             taken = self
@@ -1761,7 +1761,7 @@ impl Drop for Turn {
     }
 }
 
-static WAVEFORM_TURNS: Turns = Turns::new(2);
+pub(crate) static WAVEFORM_TURNS: Turns = Turns::new(2);
 
 /// Loudness peaks for drawing a finished song's waveform, cached beside its audio.
 #[tauri::command]

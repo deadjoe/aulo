@@ -1,9 +1,10 @@
 import { useContext, useId, useMemo, useState } from "react";
 import { coverSvg } from "../lib/cover";
 import { chooseCover } from "../lib/covers/recipe";
-import { coverUrl } from "../lib/covers/render";
+import { canDrawCovers, coverUrl } from "../lib/covers/render";
 import { CoverContext } from "../lib/covers/useCovers";
 import { displayTitle, savedCoverUrl, type Song } from "../lib/songs";
+import LiveCover from "./LiveCover";
 
 /** How many pixels each size draws, for sharp covers on Retina screens. */
 const PIXELS = { sm: 128, md: 192, lg: 640 } as const;
@@ -12,6 +13,7 @@ const PIXELS = { sm: 128, md: 192, lg: 640 } as const;
  * A song's cover: its saved picture when it has one, otherwise drawn now from its
  * recipe (see lib/covers). Without WebGL, the simple vector cover (lib/cover.ts).
  * `titled` writes the title on it when Settings › Song titles on covers is on.
+ * The large cover of a song (its page) moves; see LiveCover.
  */
 export default function CoverArt({
   id,
@@ -40,6 +42,7 @@ export default function CoverArt({
     () => (useSaved ? null : coverUrl(recipe, PIXELS[size])),
     [useSaved, recipe, size],
   );
+  const moving = size === "lg" && !!song && canDrawCovers();
   const title =
     titled && covers.titles && song ? displayTitle(song.request) : null;
   return (
@@ -58,6 +61,13 @@ export default function CoverArt({
           className="cover-vector"
           // Markup built only from numbers derived from the id and style; see coverSvg.
           dangerouslySetInnerHTML={{ __html: coverSvg(id, style, key) }}
+        />
+      )}
+      {moving && song && (
+        <LiveCover
+          recipe={recipe}
+          songId={song.id}
+          live={song.state === "completed" && !!song.audioPath}
         />
       )}
       {title && <span className="cover-title">{title}</span>}
