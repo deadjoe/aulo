@@ -194,6 +194,9 @@ export interface SongFeatures {
 /** How energetic and bright a finished song sounds, and its tempo. */
 export const songFeatures = (id: string) =>
   invoke<SongFeatures>("song_features", { id });
+/** How loud a finished song is and where its beats land, frame by frame. */
+export const songMotion = async (id: string) =>
+  new Float32Array(await invoke<ArrayBuffer>("song_motion", { id }));
 /** Save a finished song's cover; answers the recipe with its new revision. */
 export const saveCover = (
   id: string,

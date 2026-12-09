@@ -13,6 +13,7 @@ import {
 import SongMenu, { type SongActions } from "./SongMenu";
 import CoverArt from "./CoverArt";
 import { audioUrl, displayTitle, formatTime, type Song } from "../lib/songs";
+import { setNowPlaying } from "../lib/nowPlaying";
 
 const songLength = (length: number, song: Song) => length || song.duration || 0;
 
@@ -32,9 +33,23 @@ export function usePlayer(songs: Song[]) {
     [songs],
   );
   const current = songs.find((s) => s.id === currentId) ?? null;
+  const currentRef = useRef(currentId);
+  currentRef.current = currentId;
 
   if (!audio.current && typeof Audio !== "undefined")
     audio.current = new Audio();
+
+  useEffect(() => {
+    setNowPlaying(() => {
+      const el = audio.current;
+      return {
+        id: currentRef.current,
+        time: el?.currentTime ?? 0,
+        playing: !!el && !el.paused,
+      };
+    });
+    return () => setNowPlaying(null);
+  }, []);
 
   useEffect(() => {
     const el = audio.current;

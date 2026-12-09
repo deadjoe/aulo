@@ -121,6 +121,37 @@ pub fn motion(pcm: &crate::audio::Pcm, fps: u32) -> Vec<f32> {
     out
 }
 
+/// A finished song's motion (see `motion`), so the cover on the song page moves with
+/// the music while it plays. Little-endian f32 pairs; cached beside the audio.
+#[tauri::command]
+pub async fn song_motion(
+    app: tauri::AppHandle,
+    service: tauri::State<'_, SongService>,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let audio = finished_audio(&app, &service, &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = crate::songs::WAVEFORM_TURNS.take();
+        let cache = audio.with_file_name(format!("motion-{FPS}.bin"));
+        if let Ok(bytes) = std::fs::read(&cache) {
+            if !bytes.is_empty() && bytes.len() % 8 == 0 {
+                return Ok(tauri::ipc::Response::new(bytes));
+            }
+        }
+        let pcm = crate::audio::decode_flac(&audio)
+            .map_err(|_| "This song's audio couldn't be read.".to_string())?;
+        let bytes = motion_bytes(&motion(&pcm, FPS));
+        let _ = std::fs::write(&cache, &bytes);
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn motion_bytes(motion: &[f32]) -> Vec<u8> {
+    motion.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoStart {
@@ -347,6 +378,13 @@ mod tests {
             channels: 2,
             samples,
         }
+    }
+
+    #[test]
+    fn motion_is_sent_as_little_endian_pairs() {
+        let bytes = motion_bytes(&[0.5, 1.0]);
+        assert_eq!(bytes.len(), 8);
+        assert_eq!(f32::from_le_bytes(bytes[4..8].try_into().unwrap()), 1.0);
     }
 
     #[test]
