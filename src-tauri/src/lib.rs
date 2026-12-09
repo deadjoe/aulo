@@ -13,6 +13,7 @@ mod share;
 mod songs;
 mod support;
 mod version;
+mod video;
 use serde::Serialize;
 use sysinfo::{Disks, System};
 use tauri::Manager;
@@ -369,6 +370,7 @@ pub fn run() {
         .manage(engine::EngineCache::default())
         .manage(songs::SongService::default())
         .manage(songs::LastExport::default())
+        .manage(video::VideoJobs::default())
         .manage(settings::SettingsStore::default())
         .manage(drafts::SavedStore::default())
         .invoke_handler(tauri::generate_handler![
@@ -404,6 +406,10 @@ pub fn run() {
             songs::song_features,
             songs::save_cover,
             songs::export_song,
+            video::start_video,
+            video::video_frames,
+            video::finish_video,
+            video::cancel_video,
             songs::reveal_song,
             songs::reveal_export,
             share::share_song,

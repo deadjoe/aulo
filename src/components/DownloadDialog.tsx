@@ -1,7 +1,14 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Check, LoaderCircle, X } from "lucide-react";
 import Dialog from "./Dialog";
 import { CoverContext, coverForFile } from "../lib/covers/useCovers";
+import {
+  makeVideo,
+  tauriTransport,
+  VIDEO_SHAPES,
+  VideoCancelled,
+  type VideoShape,
+} from "../lib/covers/video";
 import {
   displayTitle,
   exportSong,
@@ -12,7 +19,13 @@ import {
 const isMac =
   typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
 
-const FORMATS: { id: AudioFormat; label: string; note: string }[] = [
+type Choice = AudioFormat | "video";
+
+/** Whether this computer has the video encoder song videos need. */
+const canMakeVideos =
+  typeof window !== "undefined" && typeof window.VideoEncoder === "function";
+
+const FORMATS: { id: Choice; label: string; note: string }[] = [
   ...(isMac
     ? [
         {
@@ -29,10 +42,31 @@ const FORMATS: { id: AudioFormat; label: string; note: string }[] = [
     note: "Uncompressed, for video and music editing",
   },
   { id: "flac", label: "FLAC", note: "Lossless, exactly as Aulo made it" },
+  ...(canMakeVideos
+    ? [
+        {
+          id: "video" as const,
+          label: "Video",
+          note: "MP4 with the moving cover, to share anywhere",
+        },
+      ]
+    : []),
 ];
 const KEY = "aulo.download-format.v1";
+const SHAPE_KEY = "aulo.video-shape.v1";
 
-function rememberedFormat(): AudioFormat {
+function rememberedShape(): VideoShape {
+  try {
+    const saved = localStorage.getItem(SHAPE_KEY);
+    const match = VIDEO_SHAPES.find((s) => s.id === saved);
+    if (match) return match.id;
+  } catch {
+    /* Remembering the shape is a convenience. */
+  }
+  return VIDEO_SHAPES[0].id;
+}
+
+function rememberedFormat(): Choice {
   try {
     const saved = localStorage.getItem(KEY);
     const match = FORMATS.find((f) => f.id === saved);
@@ -54,19 +88,65 @@ export default function DownloadDialog({
   onDone: (folder: string) => void;
 }) {
   const covers = useContext(CoverContext);
-  const [format, setFormat] = useState<AudioFormat>(rememberedFormat);
+  const [format, setFormat] = useState<Choice>(rememberedFormat);
+  const [shape, setShape] = useState<VideoShape>(rememberedShape);
   const [saving, setSaving] = useState(false);
+  /** 0..1 while a video is being made. */
+  const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const stop = useRef<AbortController | null>(null);
   const title = displayTitle(song.request);
+  // Closing the window stops a video that is still being made.
+  useEffect(() => () => stop.current?.abort(), []);
+
+  async function video() {
+    const recipe = covers.recipes.get(song.id);
+    if (!recipe) throw new Error("This song has no cover yet.");
+    const controller = new AbortController();
+    stop.current = controller;
+    try {
+      return await makeVideo({
+        recipe,
+        shape,
+        title: covers.titles ? title : null,
+        transport: tauriTransport(song.id, title),
+        onProgress: setProgress,
+        signal: controller.signal,
+      });
+    } finally {
+      stop.current = null;
+      setProgress(null);
+    }
+  }
 
   async function download() {
     setError("");
     try {
       localStorage.setItem(KEY, format);
+      localStorage.setItem(SHAPE_KEY, shape);
     } catch {
       /* ignore */
     }
     setSaving(true);
+    if (format === "video") {
+      try {
+        // Aulo opens the save window itself; null means it was cancelled.
+        const folder = await video();
+        if (folder !== null) onDone(folder);
+        else setSaving(false);
+      } catch (e) {
+        if (!(e instanceof VideoCancelled))
+          setError(
+            typeof e === "string" && e.length < 200
+              ? e
+              : e instanceof Error && e.message.length < 200
+                ? e.message
+                : "The video could not be made.",
+          );
+        setSaving(false);
+      }
+      return;
+    }
     try {
       // Aulo opens the save window itself; null means it was cancelled.
       // The cover goes into the file; the song still saves if it can't be drawn.
@@ -85,12 +165,12 @@ export default function DownloadDialog({
   }
 
   return (
-    <Dialog onClose={saving ? () => {} : onClose}>
+    <Dialog onClose={saving && progress === null ? () => {} : onClose}>
       <div className="download-dialog">
         <button
           className="round-button dialog-close"
           aria-label="Close"
-          disabled={saving}
+          disabled={saving && progress === null}
           onClick={onClose}
         >
           <X size={18} />
@@ -117,25 +197,72 @@ export default function DownloadDialog({
             </button>
           ))}
         </div>
+        {format === "video" && (
+          <div className="video-shapes">
+            <div
+              className="segmented"
+              role="radiogroup"
+              aria-label="Video shape"
+            >
+              {VIDEO_SHAPES.map((s) => (
+                <button
+                  key={s.id}
+                  role="radio"
+                  aria-checked={shape === s.id}
+                  className={shape === s.id ? "selected" : ""}
+                  disabled={saving}
+                  onClick={() => setShape(s.id)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <small>{VIDEO_SHAPES.find((s) => s.id === shape)?.note}</small>
+          </div>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
-        <button
-          className="download-button"
-          disabled={saving}
-          onClick={() => void download()}
-        >
-          {saving ? (
-            <>
-              <LoaderCircle size={18} className="spin" />
-              Saving…
-            </>
-          ) : (
-            "Download"
-          )}
-        </button>
+        {progress !== null ? (
+          <div className="video-progress">
+            <div
+              className="video-progress-bar"
+              role="progressbar"
+              aria-label="Making the video"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progress * 100)}
+            >
+              <span style={{ width: `${progress * 100}%` }} />
+            </div>
+            <p>
+              Making your video… {Math.round(progress * 100)}%
+              <button
+                className="text-button"
+                onClick={() => stop.current?.abort()}
+              >
+                Cancel
+              </button>
+            </p>
+          </div>
+        ) : (
+          <button
+            className="download-button"
+            disabled={saving}
+            onClick={() => void download()}
+          >
+            {saving ? (
+              <>
+                <LoaderCircle size={18} className="spin" />
+                Saving…
+              </>
+            ) : (
+              "Download"
+            )}
+          </button>
+        )}
       </div>
     </Dialog>
   );
