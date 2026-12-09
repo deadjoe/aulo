@@ -178,7 +178,7 @@ mod platform {
             MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET)?;
             let _started = Started;
             let encoder: IMFTransform = windows::Win32::System::Com::CoCreateInstance(
-                &CLSID_AACMFTEncoder,
+                &AACMFTEncoder,
                 None,
                 windows::Win32::System::Com::CLSCTX_INPROC_SERVER,
             )?;
