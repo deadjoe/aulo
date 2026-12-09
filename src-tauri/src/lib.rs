@@ -7,6 +7,7 @@ mod engine;
 mod install_place;
 mod models;
 mod plan;
+mod provenance;
 mod runner;
 mod settings;
 mod share;

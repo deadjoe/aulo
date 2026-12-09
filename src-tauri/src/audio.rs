@@ -291,6 +291,8 @@ pub struct Tags {
     pub title: String,
     /// The song's cover as PNG.
     pub cover: Option<Vec<u8>>,
+    /// Where the Content Credentials certificate lives; None leaves files unsigned.
+    pub credentials: Option<std::path::PathBuf>,
 }
 
 fn is_png(bytes: &[u8]) -> bool {
@@ -304,8 +306,13 @@ pub fn valid_cover(bytes: &[u8]) -> bool {
         && (is_png(bytes) || crate::covers::is_jpeg(bytes))
 }
 
-/// Write the title and cover into an MP3, M4A or FLAC file, as music apps and
-/// phones expect them.
+/// What every file Aulo saves says about how it was made, so people and platforms can
+/// tell the music is AI-generated (the EU AI Act asks for machine-readable marking).
+pub const DISCLOSURE: &str = "AI-generated music. Made with Aulo.";
+pub const SOFTWARE: &str = "Aulo";
+
+/// Write the title, cover and AI disclosure into an MP3, M4A, FLAC or WAV file, as
+/// music apps and phones expect them. WAV files only carry text.
 pub fn write_tags(path: &Path, tags: &Tags) -> Result<(), String> {
     // A tagging library must never take the app down over an unusual file.
     std::panic::catch_unwind(|| tag_file(path, tags))
@@ -317,7 +324,7 @@ fn tag_file(path: &Path, tags: &Tags) -> Result<(), String> {
         config::WriteOptions,
         picture::{MimeType, Picture, PictureType},
         prelude::*,
-        tag::Tag,
+        tag::{ItemKey, Tag},
     };
     let mut file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
     let kind = file.primary_tag_type();
@@ -327,6 +334,12 @@ fn tag_file(path: &Path, tags: &Tags) -> Result<(), String> {
     let tag = file.primary_tag_mut().ok_or("no tag")?;
     if !tags.title.trim().is_empty() {
         tag.set_title(tags.title.trim().to_string());
+    }
+    tag.set_comment(DISCLOSURE.to_string());
+    tag.insert_text(ItemKey::EncoderSoftware, SOFTWARE.to_string());
+    // ID3v2 keeps the software in TSSE, which lofty reads as the encoder settings.
+    if tag.get_string(ItemKey::EncoderSoftware).is_none() {
+        tag.insert_text(ItemKey::EncoderSettings, SOFTWARE.to_string());
     }
     if let Some(png) = tags.cover.as_ref().filter(|png| valid_cover(png)) {
         tag.remove_picture_type(PictureType::CoverFront);
@@ -510,6 +523,7 @@ mod tests {
         Tags {
             title: "Night Drive 夜路".into(),
             cover: Some(PNG.to_vec()),
+            credentials: None,
         }
     }
 
@@ -541,6 +555,7 @@ mod tests {
         let tags = Tags {
             title: "Cover".into(),
             cover: Some(JPEG.to_vec()),
+            credentials: None,
         };
         write_tags(&path, &tags).unwrap();
         let file = lofty::read_from_path(&path).unwrap();
@@ -619,6 +634,44 @@ mod tests {
         assert!(write_tags(&dir.path().join("t.flac").with_extension("txt"), &tags()).is_err());
     }
 
+    fn disclosure(path: &Path) -> (Option<String>, Option<String>) {
+        use lofty::{prelude::*, tag::ItemKey};
+        let file = lofty::read_from_path(path).unwrap();
+        let tag = file.primary_tag().unwrap();
+        (
+            tag.comment().map(|c| c.to_string()),
+            tag.get_string(ItemKey::EncoderSoftware)
+                .or_else(|| tag.get_string(ItemKey::EncoderSettings))
+                .map(str::to_string),
+        )
+    }
+
+    #[test]
+    fn mp3_and_wav_say_they_are_ai_generated() {
+        let dir = tempfile::tempdir().unwrap();
+        let mp3 = dir.path().join("t.mp3");
+        write_mp3(&tone(48_000, 1.0), &mp3).unwrap();
+        let wav = dir.path().join("t.wav");
+        write_wav(&tone(48_000, 1.0), &wav).unwrap();
+        let text_only = Tags {
+            cover: None,
+            ..tags()
+        };
+        write_tags(&mp3, &tags()).unwrap();
+        write_tags(&wav, &text_only).unwrap();
+        for path in [&mp3, &wav] {
+            assert_eq!(
+                disclosure(path),
+                (Some(DISCLOSURE.into()), Some(SOFTWARE.into())),
+                "{}",
+                path.display()
+            );
+        }
+        assert_eq!(read_back(&wav).0.as_deref(), Some("Night Drive 夜路"));
+        // The WAV still plays as before.
+        assert_eq!(hound::WavReader::open(&wav).unwrap().duration(), 48_000);
+    }
+
     /// AULO_LIVE_FLAC=/path/to/audio.flac cargo test live_flac_tags -- --ignored
     #[test]
     #[ignore = "Needs a real song"]
@@ -631,6 +684,10 @@ mod tests {
         assert_eq!(
             read_back(&path),
             (Some("Night Drive 夜路".into()), Some(PNG.to_vec()))
+        );
+        assert_eq!(
+            disclosure(&path),
+            (Some(DISCLOSURE.into()), Some(SOFTWARE.into()))
         );
         // The audio itself is untouched.
         assert_eq!(

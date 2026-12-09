@@ -58,14 +58,19 @@ const TAGGED: &str = ".tagged";
 /// Which cover a shared copy carries, so a new cover makes a new copy.
 fn cover_stamp(tags: &Tags) -> Vec<u8> {
     use sha2::{Digest, Sha256};
-    match &tags.cover {
+    let mut stamp = match &tags.cover {
         Some(bytes) => Sha256::digest(bytes)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
             .into_bytes(),
         None => b"none".to_vec(),
+    };
+    // Copies made before Content Credentials are made again with them.
+    if tags.credentials.is_some() {
+        stamp.extend_from_slice(b"+credentials");
     }
+    stamp
 }
 
 /// Prepare the shared copy, reusing it while the song and its name are unchanged.
@@ -120,6 +125,7 @@ pub async fn share_song(
         cover: cover
             .filter(|bytes| crate::audio::valid_cover(bytes))
             .or_else(|| crate::songs::saved_cover(&app, &service, &id)),
+        credentials: crate::provenance::credentials_dir(&app),
     };
     let root = app
         .path()
@@ -309,6 +315,7 @@ mod tests {
         let covered = Tags {
             title: String::new(),
             cover: Some(b"\xFF\xD8\xFF-new".to_vec()),
+            credentials: None,
         };
         assert!(prepare(&root, "song", &source, "Song.m4a", &covered).is_err());
     }

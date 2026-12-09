@@ -31,6 +31,7 @@ const MAX_FRAMES: usize = (FPS as usize) * 60 * 15;
 
 struct Job {
     destination: PathBuf,
+    credentials: Option<PathBuf>,
     title: String,
     cover: Option<Vec<u8>>,
     width: u16,
@@ -176,6 +177,7 @@ pub async fn start_video(
         job.clone(),
         Job {
             destination,
+            credentials: crate::provenance::credentials_dir(&app),
             title: name,
             cover,
             width,
@@ -284,6 +286,7 @@ pub async fn finish_video(
         let folder = taken.destination.parent().ok_or("no folder")?.to_path_buf();
         let staged = tempfile::Builder::new()
             .prefix(".aulo-video-")
+            .suffix(".mp4")
             .tempfile_in(&folder)
             .map_err(|e| e.to_string())?;
         let mut media = File::open(&taken.media_path).map_err(|e| e.to_string())?;
@@ -296,11 +299,16 @@ pub async fn finish_video(
             &mp4::Tags {
                 title: &taken.title,
                 tool: "Made with Aulo",
+                comment: crate::audio::DISCLOSURE,
                 cover: taken.cover.as_deref(),
             },
         )
         .map_err(|e| e.to_string())?;
         drop(out);
+        // Content Credentials seal the finished movie.
+        if let Some(dir) = &taken.credentials {
+            let _ = crate::provenance::sign_file(staged.path(), &taken.title, dir);
+        }
         staged
             .persist(&taken.destination)
             .map_err(|e| e.error.to_string())?;
@@ -458,6 +466,7 @@ mod tests {
                 &mp4::Tags {
                     title: "Night Drive",
                     tool: "Made with Aulo",
+                    comment: crate::audio::DISCLOSURE,
                     cover: None,
                 },
             )
