@@ -38,6 +38,11 @@ jobs:
             | env -i HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 \
               src-tauri/engine/python/bin/python3 -I runtime/bridge.py
       - name: Bundle Aulo with the engine
+        env:
+          # Aulo's Content Credentials certificate, built into release apps. Without
+          # these secrets each computer makes its own certificate instead.
+          AULO_C2PA_CERT_PEM: ${{ secrets.AULO_C2PA_CERT_PEM }}
+          AULO_C2PA_KEY_PEM: ${{ secrets.AULO_C2PA_KEY_PEM }}
         run: npm run bundle -- --bundles app,dmg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -45,6 +45,11 @@ jobs:
           '{"protocolVersion":3,"operation":"probe"}' |
             src-tauri/engine/python/python.exe -I runtime/bridge.py
       - name: Bundle Aulo with the engine
+        env:
+          # Aulo's Content Credentials certificate, built into release apps. Without
+          # these secrets each computer makes its own certificate instead.
+          AULO_C2PA_CERT_PEM: ${{ secrets.AULO_C2PA_CERT_PEM }}
+          AULO_C2PA_KEY_PEM: ${{ secrets.AULO_C2PA_KEY_PEM }}
         run: npm run bundle -- --bundles nsis
       - name: Install the installer silently and check what it put on disk
         shell: pwsh
