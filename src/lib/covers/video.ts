@@ -9,7 +9,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CoverRecipe } from "./recipe";
 import {
-  drawCover,
+  coverPixels,
   drawTitle,
   STILL_TIME,
   titleFontReady,
@@ -268,6 +268,7 @@ export async function makeVideo({
   const context = canvas.getContext("2d", { alpha: false });
   if (!overlayContext || !context) throw new Error("No drawing surface.");
   drawOverlay(overlayContext, width, height, title);
+  const picture = context.createImageData(width, height);
 
   let failure: unknown = null;
   let avcc: Uint8Array | null = null;
@@ -316,14 +317,9 @@ export async function makeVideo({
     for (let i = 0; i < frames; i++) {
       if (signal?.aborted) throw new VideoCancelled();
       if (failure) throw failure;
-      const drawn = drawCover(
-        recipe,
-        width,
-        height,
-        momentAt(recipe, motion, i, fps),
-      );
-      if (!drawn) throw new Error("The video could not be drawn.");
-      context.drawImage(drawn, 0, 0);
+      if (!coverPixels(recipe, picture, momentAt(recipe, motion, i, fps)))
+        throw new Error("The video could not be drawn.");
+      context.putImageData(picture, 0, 0);
       context.drawImage(overlay, 0, 0);
       drawProgress(context, width, height, i / Math.max(1, frames - 1));
       const frame = new VideoFrame(canvas, {
