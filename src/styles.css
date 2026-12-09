@@ -2793,6 +2793,18 @@ input[type="range"]:disabled {
   width: 100%;
   height: 100%;
 }
+/* The song page's moving cover, faded in over the saved picture. */
+.cover-live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.cover-live.shown {
+  opacity: 1;
+}
 .cover img {
   object-fit: cover;
   user-select: none;

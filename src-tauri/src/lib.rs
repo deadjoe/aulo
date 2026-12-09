@@ -406,6 +406,7 @@ pub fn run() {
             songs::song_features,
             songs::save_cover,
             songs::export_song,
+            video::song_motion,
             video::start_video,
             video::video_frames,
             video::finish_video,
