@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type * as video from "../lib/covers/video";
+import { chooseCover } from "../lib/covers/recipe";
+import type { Song } from "../lib/songs";
+
+// The Video choice only shows where the computer has a video encoder.
+vi.stubGlobal("VideoEncoder", function VideoEncoder() {});
+
+const makeVideo = vi.fn();
+vi.mock("../lib/covers/video", async (importOriginal) => ({
+  ...(await importOriginal<typeof video>()),
+  makeVideo: (...args: unknown[]) => makeVideo(...args),
+}));
+
+// The real class, so the dialog recognises a cancelled video.
+const { VideoCancelled } = await vi.importActual<typeof video>(
+  "../lib/covers/video",
+);
+
+let DownloadDialog: typeof import("./DownloadDialog").default;
+let CoverContext: typeof import("../lib/covers/useCovers").CoverContext;
+beforeAll(async () => {
+  DownloadDialog = (await import("./DownloadDialog")).default;
+  CoverContext = (await import("../lib/covers/useCovers")).CoverContext;
+});
+afterEach(() => {
+  cleanup();
+  makeVideo.mockReset();
+  localStorage.clear();
+});
+
+const song = {
+  id: "s1",
+  request: { title: "Night Drive", style: "synthwave" },
+} as unknown as Song;
+const recipe = chooseCover("s1", "synthwave", []);
+
+function open(titles = false) {
+  const props = { onClose: vi.fn(), onDone: vi.fn() };
+  render(
+    <CoverContext.Provider
+      value={{ recipes: new Map([["s1", recipe]]), titles }}
+    >
+      <DownloadDialog song={song} {...props} />
+    </CoverContext.Provider>,
+  );
+  return props;
+}
+
+describe("Download › Video", () => {
+  it("makes a video in the chosen shape, showing progress", async () => {
+    const user = userEvent.setup();
+    let progress: (share: number) => void = () => {};
+    let finish: (folder: string) => void = () => {};
+    makeVideo.mockImplementation(
+      (options: { onProgress: (share: number) => void }) => {
+        progress = options.onProgress;
+        return new Promise((resolve) => (finish = resolve));
+      },
+    );
+    const props = open(true);
+    await user.click(screen.getByRole("radio", { name: /Video/ }));
+    const shapes = screen.getByRole("radiogroup", { name: "Video shape" });
+    expect(
+      within(shapes).getByRole("radio", { name: "Vertical" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await user.click(within(shapes).getByRole("radio", { name: "Square" }));
+    expect(screen.getByText("1:1 for feeds")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    expect(makeVideo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipe,
+        shape: "square",
+        title: "Night Drive",
+      }),
+    );
+    progress(0.42);
+    expect(
+      await screen.findByRole("progressbar", { name: "Making the video" }),
+    ).toHaveAttribute("aria-valuenow", "42");
+    expect(screen.getByText(/Making your video… 42%/)).toBeVisible();
+    finish("Downloads");
+    await vi.waitFor(() =>
+      expect(props.onDone).toHaveBeenCalledWith("Downloads"),
+    );
+  });
+
+  it("leaves the title off unless titles are on, and can be cancelled", async () => {
+    const user = userEvent.setup();
+    makeVideo.mockImplementation(
+      (options: { onProgress: (s: number) => void; signal: AbortSignal }) =>
+        new Promise((_, reject) => {
+          options.onProgress(0.1);
+          options.signal.addEventListener("abort", () =>
+            reject(new VideoCancelled()),
+          );
+        }),
+    );
+    const props = open(false);
+    await user.click(screen.getByRole("radio", { name: /Video/ }));
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    expect(makeVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ title: null }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(
+      await screen.findByRole("button", { name: "Download" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(props.onDone).not.toHaveBeenCalled();
+  });
+});

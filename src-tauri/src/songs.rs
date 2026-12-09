@@ -1352,6 +1352,12 @@ pub fn export_audio(
 #[derive(Default)]
 pub struct LastExport(Mutex<Option<PathBuf>>);
 
+impl LastExport {
+    pub(crate) fn remember(&self, path: PathBuf) {
+        *self.0.held() = Some(path);
+    }
+}
+
 /// The name of the folder a download went into, to say where it is ("Downloads").
 pub fn saved_folder_name(destination: &Path) -> Option<String> {
     destination
