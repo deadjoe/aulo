@@ -25,7 +25,10 @@
       "assetProtocol": {
         "enable": true,
         "scope": {
-          "allow": ["$APPLOCALDATA/library/*/audio.flac"],
+          "allow": [
+            "$APPLOCALDATA/library/*/audio.flac",
+            "$APPLOCALDATA/library/*/cover-*.jpg"
+          ],
           "deny": []
         }
       }

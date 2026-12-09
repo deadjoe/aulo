@@ -47,7 +47,7 @@ export default function TrashView({
             <article key={song.id} className="song-row trash-row">
               <span />
               <span className="song-cover">
-                <CoverArt id={song.id} style={song.request.style} />
+                <CoverArt id={song.id} style={song.request.style} song={song} />
                 {song.duration != null && (
                   <span className="duration">{formatTime(song.duration)}</span>
                 )}

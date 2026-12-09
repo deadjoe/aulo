@@ -132,6 +132,9 @@ pub struct Work {
     /// How long a song usually takes on this computer, known once one has been made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_ms: Option<u64>,
+    /// The song's saved cover: what it was drawn from, and which picture is current.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<crate::covers::CoverRecipe>,
 }
 
 /// How long making a song took, for one that finished.
@@ -1114,6 +1117,7 @@ pub async fn create_song(
         finished_ms: None,
         failure: None,
         expected_ms: None,
+        cover: None,
     };
     write_record(&root, &work)?;
     service.with_state(&app, |state| {
@@ -1224,6 +1228,25 @@ pub(crate) fn finished_audio(
             .filter(|path| path.is_file())
             .ok_or_else(|| "This song has no audio yet.".to_string())
     })?
+}
+
+/// The cover picture saved with a finished song, for files that carry it.
+pub(crate) fn saved_cover(
+    app: &tauri::AppHandle,
+    service: &SongService,
+    id: &str,
+) -> Option<Vec<u8>> {
+    let audio = finished_audio(app, service, id).ok()?;
+    let recipe = service
+        .with_state(app, |state| {
+            state
+                .works
+                .iter()
+                .find(|w| w.id == id)
+                .and_then(|w| w.cover.clone())
+        })
+        .ok()??;
+    crate::covers::saved_picture(audio.parent()?, Some(&recipe))
 }
 
 /// Download formats. FLAC is the original; MP3 and WAV are encoded inside Aulo,
@@ -1360,7 +1383,9 @@ pub async fn export_song(
     };
     let tags = crate::audio::Tags {
         title: name,
-        cover: cover.filter(|png| crate::audio::valid_cover(png)),
+        cover: cover
+            .filter(|bytes| crate::audio::valid_cover(bytes))
+            .or_else(|| saved_cover(&app, &service, &id)),
     };
     let saved = destination.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1750,6 +1775,73 @@ pub async fn song_waveform(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What a finished song sounds like (energy, brightness, tempo), for drawing its
+/// cover. Cached beside its audio.
+#[tauri::command]
+pub async fn song_features(
+    app: tauri::AppHandle,
+    service: tauri::State<'_, SongService>,
+    id: String,
+) -> Result<crate::audio::Features, String> {
+    let audio = finished_audio(&app, &service, &id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = WAVEFORM_TURNS.take();
+        let cache = audio.with_file_name("features.json");
+        if let Some(features) = fs::read(&cache)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        {
+            return Ok(features);
+        }
+        let features = crate::audio::features_of(&audio)?;
+        let _ = fs::write(&cache, serde_json::to_vec(&features).unwrap_or_default());
+        Ok(features)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Save a finished song's cover: the picture, a small copy for lists, and the recipe
+/// it was drawn from. Answers the recipe as saved, with its new revision.
+#[tauri::command]
+pub async fn save_cover(
+    app: tauri::AppHandle,
+    service: tauri::State<'_, SongService>,
+    id: String,
+    recipe: crate::covers::CoverRecipe,
+    image: Vec<u8>,
+    thumb: Vec<u8>,
+) -> Result<crate::covers::CoverRecipe, String> {
+    if !recipe.valid() {
+        return Err("That cover can't be saved.".into());
+    }
+    let audio = finished_audio(&app, &service, &id)?;
+    let folder = audio.parent().ok_or("Unknown song.")?.to_path_buf();
+    let current = service.with_state(&app, |state| {
+        state
+            .works
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| w.cover.as_ref().map(|c| c.rev))
+    })?;
+    let rev = current.unwrap_or(0) + 1;
+    let place = folder.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::covers::store(&place, rev, &image, &thumb))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|_| {
+            "The cover couldn't be saved. Make sure your disk has free space.".to_string()
+        })?;
+    let saved = crate::covers::CoverRecipe { rev, ..recipe };
+    let stored = saved.clone();
+    if let Err(e) = service.change(&app, &id, move |work| work.cover = Some(stored)) {
+        crate::covers::remove_others(&folder, current);
+        return Err(e);
+    }
+    crate::covers::remove_others(&folder, Some(rev));
+    Ok(saved)
 }
 
 #[cfg(test)]

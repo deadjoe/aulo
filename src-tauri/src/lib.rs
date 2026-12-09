@@ -1,5 +1,6 @@
 mod audio;
 mod collections;
+mod covers;
 mod drafts;
 mod engine;
 #[cfg(any(target_os = "macos", test))]
@@ -400,6 +401,8 @@ pub fn run() {
             songs::add_to_playlist,
             songs::remove_from_playlist,
             songs::song_waveform,
+            songs::song_features,
+            songs::save_cover,
             songs::export_song,
             songs::reveal_song,
             songs::reveal_export,

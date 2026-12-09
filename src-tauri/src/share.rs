@@ -52,8 +52,21 @@ pub fn file_name(title: &str, extension: &str) -> String {
     format!("{}.{extension}", stem.trim())
 }
 
-/// Marks a shared copy made with its title and cover written in.
+/// Marks a shared copy made with its title and cover written in, and which cover.
 const TAGGED: &str = ".tagged";
+
+/// Which cover a shared copy carries, so a new cover makes a new copy.
+fn cover_stamp(tags: &Tags) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    match &tags.cover {
+        Some(bytes) => Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+            .into_bytes(),
+        None => b"none".to_vec(),
+    }
+}
 
 /// Prepare the shared copy, reusing it while the song and its name are unchanged.
 /// Only the most recently shared song is kept.
@@ -70,7 +83,7 @@ pub fn prepare(
         (Ok(copy), Ok(original)) => {
             copy.len() > 0
                 && copy.modified().ok() >= original.modified().ok()
-                && folder.join(TAGGED).exists()
+                && fs::read(folder.join(TAGGED)).is_ok_and(|stamp| stamp == cover_stamp(tags))
         }
         _ => false,
     };
@@ -87,7 +100,7 @@ pub fn prepare(
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     export_audio(source, SHARE_FORMAT, &target, tags)?;
-    let _ = fs::write(folder.join(TAGGED), b"");
+    let _ = fs::write(folder.join(TAGGED), cover_stamp(tags));
     Ok(target)
 }
 
@@ -104,7 +117,9 @@ pub async fn share_song(
     let source = finished_audio(&app, &service, &id)?;
     let tags = Tags {
         title: title.clone(),
-        cover: cover.filter(|png| crate::audio::valid_cover(png)),
+        cover: cover
+            .filter(|bytes| crate::audio::valid_cover(bytes))
+            .or_else(|| crate::songs::saved_cover(&app, &service, &id)),
     };
     let root = app
         .path()
@@ -285,9 +300,16 @@ mod tests {
         let folder = root.join("song");
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("Song.m4a"), b"ready").unwrap();
-        fs::write(folder.join(TAGGED), b"").unwrap();
+        fs::write(folder.join(TAGGED), b"none").unwrap();
         let path = prepare(&root, "song", &source, "Song.m4a", &Tags::default()).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"ready");
         assert!(!root.join("old").exists());
+        // A different cover is a different copy: it is made again, not reused (here the
+        // stand-in source can't be converted, which shows it was not reused).
+        let covered = Tags {
+            title: String::new(),
+            cover: Some(b"\xFF\xD8\xFF-new".to_vec()),
+        };
+        assert!(prepare(&root, "song", &source, "Song.m4a", &covered).is_err());
     }
 }

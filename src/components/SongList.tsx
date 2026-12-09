@@ -18,12 +18,15 @@ export function SongCover({
   current,
   onPlay,
   size = "md",
+  titled = false,
 }: {
   song: Song;
   playing: boolean;
   current: boolean;
   onPlay: (song: Song) => void;
   size?: "md" | "lg";
+  /** Write the title on the cover when Settings asks for it (the song page). */
+  titled?: boolean;
 }) {
   const title = displayTitle(song.request);
   const active = isActive(song);
@@ -41,7 +44,13 @@ export function SongCover({
       }
       onClick={() => onPlay(song)}
     >
-      <CoverArt id={song.id} style={song.request.style} size={size} />
+      <CoverArt
+        id={song.id}
+        style={song.request.style}
+        size={size}
+        song={song}
+        titled={titled}
+      />
       {playable && (
         <span className="cover-play">
           {current && playing ? (

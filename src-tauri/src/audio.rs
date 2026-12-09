@@ -111,6 +111,165 @@ pub fn waveform(pcm: &Pcm) -> Vec<f32> {
     meter.finish()
 }
 
+/// What a finished song sounds like, for its cover: how energetic and how bright it
+/// is (0..1) and its tempo in beats per minute.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Features {
+    pub energy: f32,
+    pub brightness: f32,
+    pub tempo: f32,
+}
+
+/// Frames per analysis step (about 21 ms at 48 kHz).
+const HOP: usize = 1024;
+
+/// Loudness and zero crossings per step, gathered while the song is read.
+struct FeatureMeter {
+    channels: usize,
+    sample_rate: u32,
+    index: usize,
+    frames: usize,
+    energy: f64,
+    crossings: u32,
+    above: bool,
+    levels: Vec<f32>,
+    rates: Vec<f32>,
+}
+
+impl FeatureMeter {
+    fn new(channels: usize, sample_rate: u32) -> Self {
+        Self {
+            channels: channels.max(1),
+            sample_rate,
+            index: 0,
+            frames: 0,
+            energy: 0.0,
+            crossings: 0,
+            above: true,
+            levels: Vec::new(),
+            rates: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, sample: f32) {
+        let channel = self.index % self.channels;
+        self.index += 1;
+        self.energy += f64::from(sample * sample);
+        if channel == 0 {
+            // Brightness follows how often the first channel crosses zero.
+            let above = sample >= 0.0;
+            if above != self.above {
+                self.crossings += 1;
+                self.above = above;
+            }
+        }
+        if channel + 1 == self.channels {
+            self.frames += 1;
+            if self.frames == HOP {
+                let samples = (HOP * self.channels) as f64;
+                self.levels.push((self.energy / samples).sqrt() as f32);
+                self.rates.push(self.crossings as f32 / HOP as f32);
+                self.frames = 0;
+                self.energy = 0.0;
+                self.crossings = 0;
+            }
+        }
+    }
+
+    fn finish(self) -> Features {
+        song_features(&self.levels, &self.rates, self.sample_rate)
+    }
+}
+
+const QUIET: Features = Features {
+    energy: 0.1,
+    brightness: 0.5,
+    tempo: 100.0,
+};
+
+fn song_features(levels: &[f32], rates: &[f32], sample_rate: u32) -> Features {
+    let count = levels.len();
+    let mean = levels.iter().sum::<f32>() / count.max(1) as f32;
+    if count < 8 || mean < 1e-4 {
+        return QUIET;
+    }
+    // Loudness: -30 dBFS is calm, -8 dBFS is as loud as music gets.
+    let loud = ((20.0 * mean.log10() + 30.0) / 22.0).clamp(0.0, 1.0);
+    // Punch: how much the level jumps from step to step, against the level itself.
+    let onsets: Vec<f32> = levels.windows(2).map(|w| (w[1] - w[0]).max(0.0)).collect();
+    let flux = onsets.iter().sum::<f32>() / onsets.len().max(1) as f32 / mean;
+    let punch = (flux / 0.12).clamp(0.0, 1.0);
+    let energy = (0.65 * loud + 0.35 * punch).clamp(0.0, 1.0);
+    // Brightness: the frequency zero crossings suggest, on a scale of 200 Hz..1.6 kHz
+    // (where real songs land; bass keeps the figure low), ignoring quiet passages.
+    let (sum, n) = levels
+        .iter()
+        .zip(rates)
+        .filter(|(level, _)| **level > mean * 0.3)
+        .fold((0f32, 0u32), |(s, n), (_, rate)| (s + rate, n + 1));
+    let hertz = (sum / n.max(1) as f32) * sample_rate as f32 / 2.0;
+    let brightness = if hertz > 0.0 {
+        ((hertz / 200.0).log2() / 3.0).clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let tempo = tempo_of(&onsets, HOP as f32 / sample_rate as f32).unwrap_or(QUIET.tempo);
+    Features {
+        energy: (energy * 1000.0).round() / 1000.0,
+        brightness: (brightness * 1000.0).round() / 1000.0,
+        tempo: tempo.round(),
+    }
+}
+
+/// The beat that best explains when the level jumps, between 70 and 180 BPM.
+fn tempo_of(onsets: &[f32], step_seconds: f32) -> Option<f32> {
+    let mean = onsets.iter().sum::<f32>() / onsets.len().max(1) as f32;
+    let centred: Vec<f32> = onsets.iter().map(|o| o - mean).collect();
+    let lag_of = |bpm: f32| (60.0 / bpm / step_seconds).round() as usize;
+    let (shortest, longest) = (lag_of(180.0).max(1), lag_of(70.0));
+    if centred.len() <= longest * 2 {
+        return None;
+    }
+    let mut best: Option<(f32, usize)> = None;
+    for lag in shortest..=longest {
+        let pairs = centred.len() - lag;
+        let score = centred[..pairs]
+            .iter()
+            .zip(&centred[lag..])
+            .map(|(a, b)| a * b)
+            .sum::<f32>()
+            / pairs as f32;
+        if best.is_none_or(|(s, _)| score > s) {
+            best = Some((score, lag));
+        }
+    }
+    let (score, lag) = best?;
+    (score > 0.0).then(|| 60.0 / (lag as f32 * step_seconds))
+}
+
+/// A song's features, read straight from its FLAC file.
+pub fn features_of(path: &Path) -> Result<Features, String> {
+    let mut reader = claxon::FlacReader::open(path).map_err(|e| e.to_string())?;
+    let info = reader.streaminfo();
+    if info.channels == 0 || info.channels > 2 || info.sample_rate == 0 {
+        return Err("unsupported audio layout".into());
+    }
+    let scale = (1u64 << (info.bits_per_sample - 1)) as f32;
+    let mut meter = FeatureMeter::new(info.channels as usize, info.sample_rate);
+    for sample in reader.samples() {
+        meter.push(sample.map_err(|e| e.to_string())? as f32 / scale);
+    }
+    Ok(meter.finish())
+}
+
+#[cfg(test)]
+pub fn features(pcm: &Pcm) -> Features {
+    let mut meter = FeatureMeter::new(pcm.channels as usize, pcm.sample_rate);
+    pcm.samples.iter().for_each(|&s| meter.push(s));
+    meter.finish()
+}
+
 /// A song's waveform, read straight from its FLAC file.
 pub fn waveform_of(path: &Path) -> Result<Vec<f32>, String> {
     let mut reader = claxon::FlacReader::open(path).map_err(|e| e.to_string())?;
@@ -134,9 +293,15 @@ pub struct Tags {
     pub cover: Option<Vec<u8>>,
 }
 
-/// Covers come from the interface; only a real PNG of a sensible size is written.
+fn is_png(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+}
+
+/// Covers come from the interface or the song's folder; only a real PNG or JPEG of a
+/// sensible size is written.
 pub fn valid_cover(bytes: &[u8]) -> bool {
-    bytes.len() <= 4 * 1024 * 1024 && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+    bytes.len() <= crate::covers::MAX_COVER_BYTES
+        && (is_png(bytes) || crate::covers::is_jpeg(bytes))
 }
 
 /// Write the title and cover into an MP3, M4A or FLAC file, as music apps and
@@ -168,7 +333,11 @@ fn tag_file(path: &Path, tags: &Tags) -> Result<(), String> {
         tag.push_picture(
             Picture::unchecked(png.clone())
                 .pic_type(PictureType::CoverFront)
-                .mime_type(MimeType::Png)
+                .mime_type(if is_png(png) {
+                    MimeType::Png
+                } else {
+                    MimeType::Jpeg
+                })
                 .build(),
         );
     }
@@ -315,7 +484,17 @@ mod tests {
         assert!((flac_duration(&path).unwrap() - expected).abs() < 1e-6);
     }
 
+    #[test]
+    #[ignore]
+    fn live_features_of_a_real_song() {
+        let path = std::path::PathBuf::from(std::env::var("AULO_LIVE_FLAC").unwrap());
+        let found = features_of(&path).unwrap();
+        println!("{found:?}");
+        assert_eq!(found, features(&decode_flac(&path).unwrap()));
+    }
+
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-cover-bytes-";
+    const JPEG: &[u8] = b"\xFF\xD8\xFF\xE0-cover-bytes-";
 
     fn read_back(path: &Path) -> (Option<String>, Option<Vec<u8>>) {
         use lofty::prelude::*;
@@ -351,6 +530,77 @@ mod tests {
         use lofty::prelude::*;
         let file = lofty::read_from_path(&path).unwrap();
         assert_eq!(file.primary_tag().unwrap().pictures().len(), 1);
+    }
+
+    #[test]
+    fn saved_jpeg_covers_are_tagged_as_jpeg() {
+        use lofty::{picture::MimeType, prelude::*};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.mp3");
+        write_mp3(&tone(48_000, 1.0), &path).unwrap();
+        let tags = Tags {
+            title: "Cover".into(),
+            cover: Some(JPEG.to_vec()),
+        };
+        write_tags(&path, &tags).unwrap();
+        let file = lofty::read_from_path(&path).unwrap();
+        let picture = &file.primary_tag().unwrap().pictures()[0];
+        assert_eq!(picture.mime_type(), Some(&MimeType::Jpeg));
+        assert_eq!(picture.data(), JPEG);
+    }
+
+    /// A mono test signal: `wave` gives the sample at a time in seconds.
+    fn signal(seconds: f32, wave: impl Fn(f32) -> f32) -> Pcm {
+        let rate = 48_000;
+        let frames = (rate as f32 * seconds) as usize;
+        Pcm {
+            sample_rate: rate,
+            channels: 1,
+            samples: (0..frames).map(|i| wave(i as f32 / rate as f32)).collect(),
+        }
+    }
+
+    fn sine(hertz: f32, level: f32) -> impl Fn(f32) -> f32 {
+        move |t| (t * hertz * std::f32::consts::TAU).sin() * level
+    }
+
+    #[test]
+    fn features_tell_loud_from_quiet_and_bright_from_dark() {
+        let quiet_low = features(&signal(8.0, sine(220.0, 0.03)));
+        let loud_high = features(&signal(8.0, sine(3000.0, 0.7)));
+        assert!(quiet_low.energy < 0.3, "{quiet_low:?}");
+        assert!(loud_high.energy > 0.6, "{loud_high:?}");
+        assert!(quiet_low.brightness < 0.15, "{quiet_low:?}");
+        assert!(loud_high.brightness > 0.8, "{loud_high:?}");
+        for f in [quiet_low, loud_high] {
+            assert!((0.0..=1.0).contains(&f.energy) && (0.0..=1.0).contains(&f.brightness));
+        }
+    }
+
+    #[test]
+    fn features_find_the_beat_of_a_click_track() {
+        for bpm in [90.0f32, 120.0, 150.0] {
+            let beat = 60.0 / bpm;
+            let clicks = signal(20.0, |t| {
+                let into = t % beat;
+                if into < 0.03 {
+                    (t * 2000.0 * std::f32::consts::TAU).sin() * 0.8 * (1.0 - into / 0.03)
+                } else {
+                    0.0
+                }
+            });
+            let found = features(&clicks).tempo;
+            assert!(
+                (found - bpm).abs() <= bpm * 0.05,
+                "{bpm} BPM read as {found}"
+            );
+        }
+    }
+
+    #[test]
+    fn silence_and_tiny_files_get_calm_defaults() {
+        assert_eq!(features(&signal(5.0, |_| 0.0)), QUIET);
+        assert_eq!(features(&signal(0.05, sine(440.0, 0.5))), QUIET);
     }
 
     #[test]
@@ -411,8 +661,9 @@ mod tests {
     }
 
     #[test]
-    fn only_real_png_covers_are_accepted() {
+    fn only_real_png_or_jpeg_covers_are_accepted() {
         assert!(valid_cover(PNG));
+        assert!(valid_cover(JPEG));
         assert!(!valid_cover(b"GIF89a"));
         assert!(!valid_cover(b""));
         let mut huge = PNG.to_vec();

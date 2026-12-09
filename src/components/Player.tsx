@@ -303,7 +303,7 @@ function QueueRow({
 }) {
   const row = (
     <>
-      <CoverArt id={song.id} style={song.request.style} size="sm" />
+      <CoverArt id={song.id} style={song.request.style} size="sm" song={song} />
       <span className="queue-text">
         <strong>{displayTitle(song.request)}</strong>
         <small>{song.request.style}</small>
@@ -412,7 +412,12 @@ export default function Player({
       )}
       <div className="player-track">
         {current ? (
-          <CoverArt id={current.id} style={current.request.style} size="sm" />
+          <CoverArt
+            id={current.id}
+            style={current.request.style}
+            size="sm"
+            song={current}
+          />
         ) : (
           <span className="cover cover-sm cover-empty" aria-hidden="true" />
         )}

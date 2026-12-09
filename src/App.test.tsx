@@ -393,6 +393,7 @@ describe("library", () => {
       "Share",
       "Download",
       "Show in Finder",
+      "New cover",
       "Move to TrashCtrl+Del",
     ]);
     await user.click(within(menu).getByRole("menuitem", { name: "Share" }));
