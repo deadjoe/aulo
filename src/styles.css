@@ -1800,6 +1800,48 @@ input[type="range"]:disabled {
   margin: 0;
   text-align: center;
 }
+.video-shapes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.video-shapes .segmented {
+  width: 100%;
+}
+.video-shapes .segmented button {
+  flex: 1;
+}
+.video-shapes small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.video-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.video-progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.video-progress-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+.video-progress p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 14px;
+  color: var(--soft);
+}
 
 /* Library header, toolbar and selection */
 .library-head {

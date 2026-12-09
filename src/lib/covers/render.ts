@@ -118,6 +118,8 @@ export interface Moment {
   time: number;
   /** 0..1, how strongly the current beat lands. */
   pulse: number;
+  /** 0..1, how loud the song is right now; the song's overall energy when absent. */
+  energy?: number;
 }
 
 const STILL: Moment = { time: STILL_TIME, pulse: 0 };
@@ -150,7 +152,7 @@ export function drawCover(
   gl.uniform2f(u.R, width, height);
   gl.uniform1f(u.T, moment.time);
   gl.uniform1f(u.S, recipe.seed);
-  gl.uniform1f(u.E, recipe.energy);
+  gl.uniform1f(u.E, moment.energy ?? recipe.energy);
   gl.uniform1f(u.B, recipe.brightness);
   gl.uniform1f(u.P, moment.pulse);
   gl.uniform1f(u.V, recipe.variant);
@@ -185,7 +187,7 @@ export function coverUrl(recipe: CoverRecipe, size: number): string | null {
   return url;
 }
 
-const TITLE_FONT = `"Bricolage Grotesque Variable", "PingFang SC", "Microsoft YaHei", sans-serif`;
+export const TITLE_FONT = `"Bricolage Grotesque Variable", "PingFang SC", "Microsoft YaHei", sans-serif`;
 
 /**
  * Write a song's title on a cover: small, light and in a corner, readable without
@@ -196,6 +198,8 @@ export function drawTitle(
   title: string,
   width: number,
   height: number,
+  /** Distance of the last line from the bottom, as a share of the height. */
+  bottomShare = 0.06,
 ) {
   const size = Math.round(Math.min(width, height) * 0.045);
   context.save();
@@ -235,7 +239,7 @@ export function drawTitle(
     shown.splice(0, shown.length, `${first}…`);
   }
   const lineHeight = size * 1.18;
-  const bottom = height - height * 0.06;
+  const bottom = height - height * bottomShare;
   shown.forEach((text, i) =>
     context.fillText(text, left, bottom - (shown.length - 1 - i) * lineHeight),
   );
@@ -243,7 +247,7 @@ export function drawTitle(
 }
 
 /** Wait for the title font, so the first export does not use a fallback face. */
-async function titleFontReady() {
+export async function titleFontReady() {
   try {
     await document.fonts?.load(`400 40px ${TITLE_FONT}`);
   } catch {
