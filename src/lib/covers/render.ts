@@ -163,6 +163,37 @@ export function drawCover(
   return gl.isContextLost() ? null : canvas;
 }
 
+let rows: Uint8Array | null = null;
+
+/**
+ * Draw a cover and copy its pixels into `into` (same size), top row first. Videos
+ * use this rather than drawImage: Safari's WebKit hands drawImage the canvas as it
+ * was last shown on screen, which in a tight loop is the same picture for many
+ * frames, so the video stutters. Reading the pixels always gets this frame.
+ */
+export function coverPixels(
+  recipe: CoverRecipe,
+  into: ImageData,
+  moment: Moment = STILL,
+): boolean {
+  const { width, height } = into;
+  const canvas = drawCover(recipe, width, height, moment);
+  const r = shared;
+  if (!canvas || !r) return false;
+  const { gl } = r;
+  const size = width * height * 4;
+  if (!rows || rows.length !== size) rows = new Uint8Array(size);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rows);
+  if (gl.getError() !== gl.NO_ERROR) return false;
+  // WebGL counts rows from the bottom.
+  const stride = width * 4;
+  for (let y = 0; y < height; y++) {
+    const from = (height - 1 - y) * stride;
+    into.data.set(rows.subarray(from, from + stride), y * stride);
+  }
+  return true;
+}
+
 const urls = new Map<string, string>();
 
 /** A small still cover as an image URL, for lists and players. Cached. */
