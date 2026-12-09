@@ -8,12 +8,15 @@ export interface Settings {
   notifyWhenDone: boolean;
   keepReady: KeepReady;
   emptyTrashAfterDays: number | null;
+  /** Write each song's title on its cover in downloads, shares and the song page. */
+  coverTitles: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   notifyWhenDone: true,
   keepReady: "saveMemory",
   emptyTrashAfterDays: null,
+  coverTitles: false,
 };
 
 export interface StorageUsage {

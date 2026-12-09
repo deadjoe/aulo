@@ -27,7 +27,13 @@ import DownloadDialog from "./components/DownloadDialog";
 import Player, { usePlayer } from "./components/Player";
 import { Brand } from "./components/Brand";
 import { EMPTY_REQUEST, loadComposer, saveComposer } from "./lib/composer";
-import { coverPng } from "./lib/cover";
+import {
+  CoverContext,
+  coverForFile,
+  newCover,
+  useCoverMaker,
+  useCoverPlan,
+} from "./lib/covers/useCovers";
 import { useLibrary, useMessage } from "./lib/useLibrary";
 import {
   DEFAULT_SETTINGS,
@@ -146,6 +152,10 @@ export default function App() {
   // Songs in Aulo's Trash only appear in the Trash.
   const songs = allSongs.filter((s) => !s.trashedMs);
   const trashed = allSongs.filter((s) => s.trashedMs);
+  // Every song's cover recipe; finished songs get theirs drawn and saved once.
+  const coverPlan = useCoverPlan(allSongs);
+  useCoverMaker(allSongs, coverPlan);
+  const covers = { recipes: coverPlan, titles: settings.coverTitles };
   const [workspaceId, setWorkspaceId] = useState(() =>
     remembered("aulo.workspace.v1", DEFAULT_WORKSPACE),
   );
@@ -331,7 +341,7 @@ export default function App() {
         width: box.width,
         height: box.height,
       };
-      return coverPng(song.id, song.request.style)
+      return coverForFile(song, covers)
         .catch(() => null)
         .then((cover) => shareSong(song.id, title, anchor, cover))
         .then(
@@ -345,6 +355,10 @@ export default function App() {
           },
         );
     },
+    onNewCover: (song) =>
+      void newCover(song, allSongs, coverPlan).catch((error: unknown) =>
+        warn(problem(error, "A new cover could not be made.")),
+      ),
     onPlaylist: (list) => setPicker({ kind: "playlist", songs: list }),
     onQueue: (list) => {
       player.enqueue(list);
@@ -705,235 +719,243 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <Brand />
-        <nav aria-label="Main navigation">
-          <button
-            className={page === "create" ? "active" : ""}
-            aria-current={page === "create" ? "page" : undefined}
-            onClick={() => {
-              setPage("create");
-              setOpenId(null);
-              setBrowsing(false);
-            }}
-          >
-            <WandSparkles />
-            Create
-          </button>
-          <button
-            className={page === "library" ? "active" : ""}
-            aria-current={page === "library" ? "page" : undefined}
-            onClick={() => {
-              setPage("library");
-              setOpenId(null);
-              setShowTrash(false);
-            }}
-          >
-            <Library />
-            Library
-            {songs.length > 0 && <span className="count">{songs.length}</span>}
-          </button>
-        </nav>
-        <div className="nav-bottom">
-          <PreparationBadge onOpen={openSetup} />
-          <button onClick={() => setModal({ kind: "settings" })}>
-            <Settings2 />
-            Settings
-          </button>
-        </div>
-      </aside>
-      <div className={`workspace ${openSong ? "detail" : page}`}>
-        {openSong ? (
-          <SongDetail
-            song={openSong}
-            playing={player.playing}
-            current={player.current?.id === openSong.id}
-            renaming={renaming === openSong.id}
-            onRenamed={renamed}
-            onBack={() => setOpenId(null)}
-            onPlay={(song) => player.toggle(song)}
-            onFavorite={favorite}
-            actions={actions}
-          />
-        ) : (
-          page === "create" && (
-            <Composer
-              request={request}
-              onChange={setRequest}
-              status={status}
-              creating={creating}
-              onCreate={() => void create()}
-              onOpenSetup={openSetup}
-              onNotify={notify}
-              onProblem={warn}
-              saveTo={
-                <SaveToMenu
-                  options={liveWorkspaces.map((w) => ({
-                    id: w.id,
-                    name: w.name,
-                    songs: songs.filter((s) => s.workspace === w.id).length,
-                  }))}
-                  selected={saveToWorkspace.id}
-                  onSelect={setSaveTo}
-                  onCreate={async (name) => {
-                    const created = await createWorkspace(name);
-                    setSaveTo(created.id);
-                  }}
-                />
-              }
-              onClear={() => {
-                const previous = request;
-                setRequest(EMPTY_REQUEST);
-                notify("Cleared.", () => setRequest(previous));
-              }}
-            />
-          )
-        )}
-        {!openSong && right}
-      </div>
-      <Player
-        player={player}
-        actions={actions}
-        onOpen={(song) => setOpenId(song.id)}
-      />
-      {message && (
-        <div
-          className={tone === "problem" ? "toast problem" : "toast"}
-          role={tone === "problem" ? "alert" : "status"}
-        >
-          {tone === "problem" ? <CircleAlert size={17} /> : <Check size={17} />}
-          <span>{message}</span>
-          {action && (
+    <CoverContext.Provider value={covers}>
+      <div className="app-shell">
+        <aside className="sidebar">
+          <Brand />
+          <nav aria-label="Main navigation">
             <button
-              className="toast-action"
+              className={page === "create" ? "active" : ""}
+              aria-current={page === "create" ? "page" : undefined}
               onClick={() => {
-                action.run();
-                dismiss();
+                setPage("create");
+                setOpenId(null);
+                setBrowsing(false);
               }}
             >
-              {action.label}
+              <WandSparkles />
+              Create
             </button>
+            <button
+              className={page === "library" ? "active" : ""}
+              aria-current={page === "library" ? "page" : undefined}
+              onClick={() => {
+                setPage("library");
+                setOpenId(null);
+                setShowTrash(false);
+              }}
+            >
+              <Library />
+              Library
+              {songs.length > 0 && (
+                <span className="count">{songs.length}</span>
+              )}
+            </button>
+          </nav>
+          <div className="nav-bottom">
+            <PreparationBadge onOpen={openSetup} />
+            <button onClick={() => setModal({ kind: "settings" })}>
+              <Settings2 />
+              Settings
+            </button>
+          </div>
+        </aside>
+        <div className={`workspace ${openSong ? "detail" : page}`}>
+          {openSong ? (
+            <SongDetail
+              song={openSong}
+              playing={player.playing}
+              current={player.current?.id === openSong.id}
+              renaming={renaming === openSong.id}
+              onRenamed={renamed}
+              onBack={() => setOpenId(null)}
+              onPlay={(song) => player.toggle(song)}
+              onFavorite={favorite}
+              actions={actions}
+            />
+          ) : (
+            page === "create" && (
+              <Composer
+                request={request}
+                onChange={setRequest}
+                status={status}
+                creating={creating}
+                onCreate={() => void create()}
+                onOpenSetup={openSetup}
+                onNotify={notify}
+                onProblem={warn}
+                saveTo={
+                  <SaveToMenu
+                    options={liveWorkspaces.map((w) => ({
+                      id: w.id,
+                      name: w.name,
+                      songs: songs.filter((s) => s.workspace === w.id).length,
+                    }))}
+                    selected={saveToWorkspace.id}
+                    onSelect={setSaveTo}
+                    onCreate={async (name) => {
+                      const created = await createWorkspace(name);
+                      setSaveTo(created.id);
+                    }}
+                  />
+                }
+                onClear={() => {
+                  const previous = request;
+                  setRequest(EMPTY_REQUEST);
+                  notify("Cleared.", () => setRequest(previous));
+                }}
+              />
+            )
           )}
-          <button
-            className="icon-button"
-            aria-label="Dismiss message"
-            onClick={dismiss}
-          >
-            <X size={15} />
-          </button>
+          {!openSong && right}
         </div>
-      )}
-      {confirming && (
-        <ConfirmDialog
-          title={confirming.title}
-          body={confirming.body}
-          confirm={confirming.confirm}
-          onConfirm={confirming.run}
-          onClose={() => setConfirming(null)}
+        <Player
+          player={player}
+          actions={actions}
+          onOpen={(song) => setOpenId(song.id)}
         />
-      )}
-      {picker && (
-        <PickerDialog
-          title={
-            picker.kind === "playlist"
-              ? `Add ${titleOf(picker.songs)} to a playlist`
-              : `Move ${titleOf(picker.songs)} to a workspace`
-          }
-          newLabel={
-            picker.kind === "playlist" ? "New playlist" : "New workspace"
-          }
-          items={
-            picker.kind === "playlist"
-              ? collections.playlists.map((p) => ({
-                  id: p.id,
-                  name: p.name,
-                  detail: count(p.songIds.length, "song"),
-                }))
-              : liveWorkspaces.map((w) => ({
-                  id: w.id,
-                  name: w.name,
-                  detail: count(
-                    songs.filter((s) => s.workspace === w.id).length,
-                    "song",
-                  ),
-                  current: picker.songs.every((s) => s.workspace === w.id),
-                }))
-          }
-          onClose={() => setPicker(null)}
-          onPick={(id) => {
-            const current = picker;
-            setPicker(null);
-            const ids = current.songs.map((s) => s.id);
-            const name =
-              current.kind === "playlist"
-                ? collections.playlists.find((p) => p.id === id)?.name
-                : liveWorkspaces.find((w) => w.id === id)?.name;
-            void act(
-              (current.kind === "playlist"
-                ? addToPlaylist(id, ids).then(() => undefined)
-                : moveSongs(ids, id)
-              ).then(() =>
-                notify(
-                  current.kind === "playlist"
-                    ? `Added ${titleOf(current.songs)} to ${name}.`
-                    : `Moved ${titleOf(current.songs)} to ${name}.`,
-                ),
-              ),
-              "That change could not be saved.",
-            );
-          }}
-          onCreate={async (name) => {
-            const current = picker;
-            if (current.kind === "playlist") {
-              await createPlaylist(
-                name,
-                current.songs.map((s) => s.id),
-              );
-              notify(`Added ${titleOf(current.songs)} to ${name.trim()}.`);
-            } else {
-              const created = await createWorkspace(name);
-              await moveSongs(
-                current.songs.map((s) => s.id),
-                created.id,
-              );
-              notify(`Moved ${titleOf(current.songs)} to ${created.name}.`);
+        {message && (
+          <div
+            className={tone === "problem" ? "toast problem" : "toast"}
+            role={tone === "problem" ? "alert" : "status"}
+          >
+            {tone === "problem" ? (
+              <CircleAlert size={17} />
+            ) : (
+              <Check size={17} />
+            )}
+            <span>{message}</span>
+            {action && (
+              <button
+                className="toast-action"
+                onClick={() => {
+                  action.run();
+                  dismiss();
+                }}
+              >
+                {action.label}
+              </button>
+            )}
+            <button
+              className="icon-button"
+              aria-label="Dismiss message"
+              onClick={dismiss}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+        {confirming && (
+          <ConfirmDialog
+            title={confirming.title}
+            body={confirming.body}
+            confirm={confirming.confirm}
+            onConfirm={confirming.run}
+            onClose={() => setConfirming(null)}
+          />
+        )}
+        {picker && (
+          <PickerDialog
+            title={
+              picker.kind === "playlist"
+                ? `Add ${titleOf(picker.songs)} to a playlist`
+                : `Move ${titleOf(picker.songs)} to a workspace`
             }
-            setPicker(null);
-          }}
-        />
-      )}
-      {downloading && (
-        <DownloadDialog
-          song={downloading}
-          onClose={() => setDownloading(null)}
-          onDone={(folder) => {
-            setDownloading(null);
-            notify(
-              folder ? `Saved to ${folder}.` : "Saved.",
-              () =>
-                void revealExport().catch((error: unknown) =>
-                  warn(problem(error, "The folder could not be opened.")),
+            newLabel={
+              picker.kind === "playlist" ? "New playlist" : "New workspace"
+            }
+            items={
+              picker.kind === "playlist"
+                ? collections.playlists.map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    detail: count(p.songIds.length, "song"),
+                  }))
+                : liveWorkspaces.map((w) => ({
+                    id: w.id,
+                    name: w.name,
+                    detail: count(
+                      songs.filter((s) => s.workspace === w.id).length,
+                      "song",
+                    ),
+                    current: picker.songs.every((s) => s.workspace === w.id),
+                  }))
+            }
+            onClose={() => setPicker(null)}
+            onPick={(id) => {
+              const current = picker;
+              setPicker(null);
+              const ids = current.songs.map((s) => s.id);
+              const name =
+                current.kind === "playlist"
+                  ? collections.playlists.find((p) => p.id === id)?.name
+                  : liveWorkspaces.find((w) => w.id === id)?.name;
+              void act(
+                (current.kind === "playlist"
+                  ? addToPlaylist(id, ids).then(() => undefined)
+                  : moveSongs(ids, id)
+                ).then(() =>
+                  notify(
+                    current.kind === "playlist"
+                      ? `Added ${titleOf(current.songs)} to ${name}.`
+                      : `Moved ${titleOf(current.songs)} to ${name}.`,
+                  ),
                 ),
-              REVEAL_LABEL,
-            );
-          }}
-        />
-      )}
-      {modal?.kind === "settings" && (
-        <SettingsPanel
-          songs={allSongs}
-          onClose={() => {
-            setModal(null);
-            // Settings can download, check or remove the music models.
-            refreshStatus();
-          }}
-          onDeleted={remove}
-          onSettingsChanged={setSettings}
-          notify={notify}
-          warn={warn}
-        />
-      )}
-    </div>
+                "That change could not be saved.",
+              );
+            }}
+            onCreate={async (name) => {
+              const current = picker;
+              if (current.kind === "playlist") {
+                await createPlaylist(
+                  name,
+                  current.songs.map((s) => s.id),
+                );
+                notify(`Added ${titleOf(current.songs)} to ${name.trim()}.`);
+              } else {
+                const created = await createWorkspace(name);
+                await moveSongs(
+                  current.songs.map((s) => s.id),
+                  created.id,
+                );
+                notify(`Moved ${titleOf(current.songs)} to ${created.name}.`);
+              }
+              setPicker(null);
+            }}
+          />
+        )}
+        {downloading && (
+          <DownloadDialog
+            song={downloading}
+            onClose={() => setDownloading(null)}
+            onDone={(folder) => {
+              setDownloading(null);
+              notify(
+                folder ? `Saved to ${folder}.` : "Saved.",
+                () =>
+                  void revealExport().catch((error: unknown) =>
+                    warn(problem(error, "The folder could not be opened.")),
+                  ),
+                REVEAL_LABEL,
+              );
+            }}
+          />
+        )}
+        {modal?.kind === "settings" && (
+          <SettingsPanel
+            songs={allSongs}
+            onClose={() => {
+              setModal(null);
+              // Settings can download, check or remove the music models.
+              refreshStatus();
+            }}
+            onDeleted={remove}
+            onSettingsChanged={setSettings}
+            notify={notify}
+            warn={warn}
+          />
+        )}
+      </div>
+    </CoverContext.Provider>
   );
 }

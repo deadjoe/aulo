@@ -45,6 +45,8 @@ pub struct Settings {
     pub keep_ready: KeepReady,
     /// Delete songs that have been in Aulo's Trash this many days; None keeps them.
     pub empty_trash_after_days: Option<u32>,
+    /// Write each song's title on its cover in downloads, shares and the song page.
+    pub cover_titles: bool,
 }
 
 impl Default for Settings {
@@ -54,6 +56,7 @@ impl Default for Settings {
             notify_when_done: true,
             keep_ready: KeepReady::SaveMemory,
             empty_trash_after_days: None,
+            cover_titles: false,
         }
     }
 }
@@ -142,6 +145,7 @@ mod tests {
         assert!(defaults.notify_when_done);
         assert_eq!(defaults.keep_ready, KeepReady::SaveMemory);
         assert_eq!(defaults.empty_trash_after_days, None);
+        assert!(!defaults.cover_titles);
         fs::write(dir.path().join(FILE), b"{not json").unwrap();
         assert_eq!(load(dir.path()), Settings::default());
         // A value Settings never offers is not trusted.
@@ -157,6 +161,7 @@ mod tests {
             notify_when_done: false,
             keep_ready: KeepReady::Faster,
             empty_trash_after_days: Some(30),
+            cover_titles: true,
         };
         save(dir.path(), &chosen).unwrap();
         assert_eq!(load(dir.path()), chosen);

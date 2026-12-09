@@ -108,10 +108,11 @@ describe("Settings › Creating", () => {
       "Aulo couldn’t save your settings.",
     );
     await user.click(toggle);
-    expect(await screen.findByRole("switch")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(
+      await screen.findByRole("switch", {
+        name: "Tell me when a song is ready",
+      }),
+    ).toHaveAttribute("aria-checked", "true");
     expect(props.warn).toHaveBeenCalledWith(
       "Aulo couldn’t save your settings.",
     );
@@ -123,7 +124,7 @@ describe("Settings › Creating", () => {
       busy: true,
     });
     open();
-    await screen.findByRole("switch");
+    await screen.findByRole("switch", { name: "Tell me when a song is ready" });
     expect(
       screen.queryByRole("button", { name: "Free up memory now" }),
     ).not.toBeInTheDocument();

@@ -33,6 +33,7 @@ fn work(id: &str, state: SongState) -> Work {
         finished_ms: None,
         failure: None,
         expected_ms: None,
+        cover: None,
     }
 }
 

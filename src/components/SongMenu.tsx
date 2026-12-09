@@ -8,6 +8,7 @@ import {
   ListVideo,
   MoreHorizontal,
   MoreVertical,
+  Palette,
   Pencil,
   RotateCcw,
   Share,
@@ -26,6 +27,8 @@ export interface SongActions {
   onReveal: (song: Song) => void;
   /** Opens the system share sheet, pointing from the element that asked. */
   onShare: (song: Song, from: Element) => Promise<void>;
+  /** Draws a different cover for a finished song. */
+  onNewCover: (song: Song) => void;
   onPlaylist: (songs: Song[]) => void;
   onQueue: (songs: Song[]) => void;
   onMove: (songs: Song[]) => void;
@@ -188,6 +191,9 @@ export default function SongMenu({
               )}
               {item(REVEAL_LABEL, <FolderOpen size={16} />, () =>
                 actions.onReveal(song),
+              )}
+              {item("New cover", <Palette size={16} />, () =>
+                actions.onNewCover(song),
               )}
             </>
           )}

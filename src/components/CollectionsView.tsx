@@ -30,13 +30,20 @@ function Collage({ id, songs }: { id: string; songs: Song[] }) {
         <CoverArt
           id={covers[0]?.id ?? id}
           style={covers[0]?.request.style ?? id}
+          song={covers[0]}
         />
       </span>
     );
   return (
     <span className="collage" aria-hidden="true">
       {covers.map((s) => (
-        <CoverArt key={s.id} id={s.id} style={s.request.style} size="sm" />
+        <CoverArt
+          key={s.id}
+          id={s.id}
+          style={s.request.style}
+          size="sm"
+          song={s}
+        />
       ))}
     </span>
   );

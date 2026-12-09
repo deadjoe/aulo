@@ -191,6 +191,21 @@ function CreatingSection({
         />
       </Row>
       <Row
+        title="Song titles on covers"
+        detail="Writes the song’s title on its cover, small and in a corner, in downloads, shares and the song page."
+      >
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.coverTitles}
+          aria-label="Song titles on covers"
+          className={settings.coverTitles ? "switch on" : "switch"}
+          onClick={() =>
+            onChange({ ...settings, coverTitles: !settings.coverTitles })
+          }
+        />
+      </Row>
+      <Row
         title="Between songs"
         detail={
           settings.keepReady === "faster"

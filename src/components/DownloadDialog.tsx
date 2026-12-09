@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Check, LoaderCircle, X } from "lucide-react";
 import Dialog from "./Dialog";
-import { coverPng } from "../lib/cover";
+import { CoverContext, coverForFile } from "../lib/covers/useCovers";
 import {
   displayTitle,
   exportSong,
@@ -53,6 +53,7 @@ export default function DownloadDialog({
   /** The folder the song went into ("" when it has no name, like a drive's root). */
   onDone: (folder: string) => void;
 }) {
+  const covers = useContext(CoverContext);
   const [format, setFormat] = useState<AudioFormat>(rememberedFormat);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -69,9 +70,7 @@ export default function DownloadDialog({
     try {
       // Aulo opens the save window itself; null means it was cancelled.
       // The cover goes into the file; the song still saves if it can't be drawn.
-      const cover = await coverPng(song.id, song.request.style).catch(
-        () => null,
-      );
+      const cover = await coverForFile(song, covers).catch(() => null);
       const folder = await exportSong(song.id, format, title, cover);
       if (folder !== null) onDone(folder);
       else setSaving(false);

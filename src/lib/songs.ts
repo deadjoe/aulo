@@ -1,6 +1,7 @@
 // The UI's view of the native song service (src-tauri/src/songs.rs).
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { coverName, type CoverRecipe } from "./covers/recipe";
 
 export type Vocal = "auto" | "female" | "male";
 export interface SongRequest {
@@ -35,6 +36,8 @@ export interface Song {
   finishedMs?: number | null;
   /** How long a song usually takes on this computer, once one has been made. */
   expectedMs?: number | null;
+  /** The saved cover: what it was drawn from, and which picture is current. */
+  cover?: CoverRecipe | null;
 }
 export const DEFAULT_WORKSPACE = "default";
 export interface Workspace {
@@ -172,6 +175,38 @@ export function onSongUpdated(handler: (song: Song) => void) {
 }
 export const audioUrl = (song: Song) =>
   song.audioPath ? convertFileSrc(song.audioPath) : null;
+
+/** The saved cover picture (or its small copy), beside the song's audio. */
+export function savedCoverUrl(song: Song, small: boolean): string | null {
+  const rev = song.cover?.rev ?? 0;
+  if (!rev || !song.audioPath || !/audio\.flac$/.test(song.audioPath))
+    return null;
+  return convertFileSrc(
+    song.audioPath.replace(/audio\.flac$/, coverName(rev, small)),
+  );
+}
+
+export interface SongFeatures {
+  energy: number;
+  brightness: number;
+  tempo: number;
+}
+/** How energetic and bright a finished song sounds, and its tempo. */
+export const songFeatures = (id: string) =>
+  invoke<SongFeatures>("song_features", { id });
+/** Save a finished song's cover; answers the recipe with its new revision. */
+export const saveCover = (
+  id: string,
+  recipe: CoverRecipe,
+  image: Uint8Array,
+  thumb: Uint8Array,
+) =>
+  invoke<CoverRecipe>("save_cover", {
+    id,
+    recipe,
+    image: Array.from(image),
+    thumb: Array.from(thumb),
+  });
 
 export const isActive = (song: Song) =>
   song.state === "queued" || song.state === "running";

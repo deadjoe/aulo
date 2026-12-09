@@ -97,6 +97,7 @@ export default function SongDetail({
           current={current}
           onPlay={onPlay}
           size="lg"
+          titled
         />
         <div className="detail-info">
           {renaming ? (
