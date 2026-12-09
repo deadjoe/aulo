@@ -2803,6 +2803,8 @@ input[type="range"]:disabled {
   left: 6%;
   right: 32%;
   bottom: 6%;
+  /* The song page's cover sits in a button, which would centre it. */
+  text-align: left;
   font-family: var(--display);
   font-weight: 400;
   font-size: max(11px, calc(var(--size) * 0.045));
