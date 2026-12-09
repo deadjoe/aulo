@@ -291,8 +291,6 @@ pub struct Tags {
     pub title: String,
     /// The song's cover as PNG.
     pub cover: Option<Vec<u8>>,
-    /// Where the Content Credentials certificate lives; None leaves files unsigned.
-    pub credentials: Option<std::path::PathBuf>,
 }
 
 fn is_png(bytes: &[u8]) -> bool {
@@ -523,7 +521,6 @@ mod tests {
         Tags {
             title: "Night Drive 夜路".into(),
             cover: Some(PNG.to_vec()),
-            credentials: None,
         }
     }
 
@@ -555,7 +552,6 @@ mod tests {
         let tags = Tags {
             title: "Cover".into(),
             cover: Some(JPEG.to_vec()),
-            credentials: None,
         };
         write_tags(&path, &tags).unwrap();
         let file = lofty::read_from_path(&path).unwrap();

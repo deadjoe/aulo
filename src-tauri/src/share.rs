@@ -66,10 +66,8 @@ fn cover_stamp(tags: &Tags) -> Vec<u8> {
             .into_bytes(),
         None => b"none".to_vec(),
     };
-    // Copies made before Content Credentials are made again with them.
-    if tags.credentials.is_some() {
-        stamp.extend_from_slice(b"+credentials");
-    }
+    // Copies made before the AI-generated note are made again with it.
+    stamp.extend_from_slice(b"+disclosure");
     stamp
 }
 
@@ -125,7 +123,6 @@ pub async fn share_song(
         cover: cover
             .filter(|bytes| crate::audio::valid_cover(bytes))
             .or_else(|| crate::songs::saved_cover(&app, &service, &id)),
-        credentials: crate::provenance::credentials_dir(&app),
     };
     let root = app
         .path()
@@ -306,7 +303,7 @@ mod tests {
         let folder = root.join("song");
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("Song.m4a"), b"ready").unwrap();
-        fs::write(folder.join(TAGGED), b"none").unwrap();
+        fs::write(folder.join(TAGGED), cover_stamp(&Tags::default())).unwrap();
         let path = prepare(&root, "song", &source, "Song.m4a", &Tags::default()).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"ready");
         assert!(!root.join("old").exists());
@@ -315,8 +312,12 @@ mod tests {
         let covered = Tags {
             title: String::new(),
             cover: Some(b"\xFF\xD8\xFF-new".to_vec()),
-            credentials: None,
         };
         assert!(prepare(&root, "song", &source, "Song.m4a", &covered).is_err());
+        // Copies made before the AI-generated note are made again too.
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("Song.m4a"), b"ready").unwrap();
+        fs::write(folder.join(TAGGED), b"none").unwrap();
+        assert!(prepare(&root, "song", &source, "Song.m4a", &Tags::default()).is_err());
     }
 }

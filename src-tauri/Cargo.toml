@@ -31,8 +31,6 @@ hound = "3.5.1"
 mp3lame-encoder = "0.3"
 lofty = "0.26"
 tauri-plugin-single-instance = "2"
-c2pa = { version = "0.92", default-features = false, features = ["rust_native_crypto"] }
-rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

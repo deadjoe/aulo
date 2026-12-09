@@ -1349,10 +1349,6 @@ pub fn export_audio(
         tags
     };
     let _ = crate::audio::write_tags(staged.path(), tags);
-    // Content Credentials go last: they seal the finished bytes, tags included.
-    if let Some(dir) = &tags.credentials {
-        let _ = crate::provenance::sign_file(staged.path(), &tags.title, dir);
-    }
     staged
         .persist(destination)
         .map_err(|e| e.error.to_string())?;
@@ -1404,7 +1400,6 @@ pub async fn export_song(
         cover: cover
             .filter(|bytes| crate::audio::valid_cover(bytes))
             .or_else(|| saved_cover(&app, &service, &id)),
-        credentials: crate::provenance::credentials_dir(&app),
     };
     let saved = destination.clone();
     tauri::async_runtime::spawn_blocking(move || {
