@@ -131,7 +131,7 @@ export async function videoConfig(
  */
 export function momentAt(
   recipe: CoverRecipe,
-  motion: number[],
+  motion: ArrayLike<number>,
   frame: number,
   fps: number,
 ) {
