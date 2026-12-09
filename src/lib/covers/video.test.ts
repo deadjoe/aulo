@@ -5,7 +5,7 @@ import { chooseCover } from "./recipe";
 vi.mock("./render", () => ({
   STILL_TIME: 12,
   canDrawCovers: () => true,
-  drawCover: () => document.createElement("canvas"),
+  coverPixels: vi.fn(() => true),
   drawTitle: vi.fn(),
   titleFontReady: async () => undefined,
 }));
@@ -20,6 +20,7 @@ const {
 } = await import("./video");
 
 const recipe = { ...chooseCover("song", "synthwave", []), energy: 0.6 };
+const { coverPixels } = await import("./render");
 
 /** A pretend H.264 encoder: one small chunk per frame, a description first. */
 class FakeEncoder {
@@ -168,6 +169,12 @@ describe("song videos", () => {
     );
     expect(progress.at(-1)).toBe(1);
     expect(t.cancel).not.toHaveBeenCalled();
+    // Every frame reads freshly drawn pixels, each a moment later than the last.
+    const times = vi
+      .mocked(coverPixels)
+      .mock.calls.map((call) => (call[2] as { time: number }).time);
+    expect(times).toHaveLength(70);
+    expect(times.every((t, i) => i === 0 || t > times[i - 1])).toBe(true);
   });
 
   it("does nothing more when the save window is cancelled", async () => {
