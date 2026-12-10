@@ -58,14 +58,17 @@ const TAGGED: &str = ".tagged";
 /// Which cover a shared copy carries, so a new cover makes a new copy.
 fn cover_stamp(tags: &Tags) -> Vec<u8> {
     use sha2::{Digest, Sha256};
-    match &tags.cover {
+    let mut stamp = match &tags.cover {
         Some(bytes) => Sha256::digest(bytes)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
             .into_bytes(),
         None => b"none".to_vec(),
-    }
+    };
+    // Copies made before the AI-generated note are made again with it.
+    stamp.extend_from_slice(b"+disclosure");
+    stamp
 }
 
 /// Prepare the shared copy, reusing it while the song and its name are unchanged.
@@ -300,7 +303,7 @@ mod tests {
         let folder = root.join("song");
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("Song.m4a"), b"ready").unwrap();
-        fs::write(folder.join(TAGGED), b"none").unwrap();
+        fs::write(folder.join(TAGGED), cover_stamp(&Tags::default())).unwrap();
         let path = prepare(&root, "song", &source, "Song.m4a", &Tags::default()).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"ready");
         assert!(!root.join("old").exists());
@@ -311,5 +314,10 @@ mod tests {
             cover: Some(b"\xFF\xD8\xFF-new".to_vec()),
         };
         assert!(prepare(&root, "song", &source, "Song.m4a", &covered).is_err());
+        // Copies made before the AI-generated note are made again too.
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("Song.m4a"), b"ready").unwrap();
+        fs::write(folder.join(TAGGED), b"none").unwrap();
+        assert!(prepare(&root, "song", &source, "Song.m4a", &Tags::default()).is_err());
     }
 }

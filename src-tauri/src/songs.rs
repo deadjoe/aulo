@@ -1336,11 +1336,19 @@ pub fn export_audio(
     if fs::metadata(staged.path()).map_or(0, |m| m.len()) == 0 {
         return Err("conversion produced no audio".into());
     }
-    // Title and cover are a courtesy; the audio is saved even if they can't be written.
-    // WAV has no artwork music apps agree on, so it stays plain.
-    if format != AudioFormat::Wav {
-        let _ = crate::audio::write_tags(staged.path(), tags);
-    }
+    // Title, cover and AI disclosure are a courtesy; the audio is saved even if they
+    // can't be written. WAV has no artwork music apps agree on, so it gets text only.
+    let wav_tags;
+    let tags = if format == AudioFormat::Wav {
+        wav_tags = crate::audio::Tags {
+            cover: None,
+            ..tags.clone()
+        };
+        &wav_tags
+    } else {
+        tags
+    };
+    let _ = crate::audio::write_tags(staged.path(), tags);
     staged
         .persist(destination)
         .map_err(|e| e.error.to_string())?;
