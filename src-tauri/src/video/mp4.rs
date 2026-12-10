@@ -34,6 +34,7 @@ pub struct AudioTrack {
 pub struct Tags<'a> {
     pub title: &'a str,
     pub tool: &'a str,
+    pub comment: &'a str,
     pub cover: Option<&'a [u8]>,
 }
 
@@ -202,6 +203,7 @@ fn udta(b: &mut Boxes, tags: &Tags) {
                     ilst_item(b, b"\xa9nam", 1, tags.title.as_bytes());
                 }
                 ilst_item(b, b"\xa9too", 1, tags.tool.as_bytes());
+                ilst_item(b, b"\xa9cmt", 1, tags.comment.as_bytes());
                 if let Some(cover) = tags.cover {
                     let kind = if cover.starts_with(b"\x89PNG") {
                         14
@@ -611,6 +613,7 @@ mod tests {
         let tags = Tags {
             title: "",
             tool: "Aulo",
+            comment: "",
             cover: None,
         };
         let mut media = io::Cursor::new(vec![0u8; 20]);
@@ -744,6 +747,7 @@ mod ffmpeg_check {
         let tags = Tags {
             title: "Night Drive 夜路",
             tool: "Made with Aulo",
+            comment: crate::audio::DISCLOSURE,
             cover: cover.as_deref(),
         };
         let out = dir.path().join("song.mp4");
@@ -759,7 +763,7 @@ mod ffmpeg_check {
         drop(file);
         let probe = Command::new("ffprobe")
             .args(["-v", "error", "-show_entries"])
-            .arg("stream=codec_name,width,height,nb_frames,duration,sample_rate:format_tags=title,encoder")
+            .arg("stream=codec_name,width,height,nb_frames,duration,sample_rate:format_tags=title,encoder,comment")
             .args(["-of", "default=nw=1"])
             .arg(&out)
             .output()
@@ -779,6 +783,7 @@ mod ffmpeg_check {
             "sample_rate=44100",
             "TAG:title=Night Drive 夜路",
             "TAG:encoder=Made with Aulo",
+            "TAG:comment=AI-generated music. Made with Aulo.",
         ] {
             assert!(text.contains(expected), "missing {expected}");
         }

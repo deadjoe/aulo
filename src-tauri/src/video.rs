@@ -315,6 +315,7 @@ pub async fn finish_video(
         let folder = taken.destination.parent().ok_or("no folder")?.to_path_buf();
         let staged = tempfile::Builder::new()
             .prefix(".aulo-video-")
+            .suffix(".mp4")
             .tempfile_in(&folder)
             .map_err(|e| e.to_string())?;
         let mut media = File::open(&taken.media_path).map_err(|e| e.to_string())?;
@@ -327,6 +328,7 @@ pub async fn finish_video(
             &mp4::Tags {
                 title: &taken.title,
                 tool: "Made with Aulo",
+                comment: crate::audio::DISCLOSURE,
                 cover: taken.cover.as_deref(),
             },
         )
@@ -496,6 +498,7 @@ mod tests {
                 &mp4::Tags {
                     title: "Night Drive",
                     tool: "Made with Aulo",
+                    comment: crate::audio::DISCLOSURE,
                     cover: None,
                 },
             )
