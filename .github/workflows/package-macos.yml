@@ -34,7 +34,7 @@ jobs:
         run: python3 scripts/build_engine.py --out src-tauri/engine
       - name: Check the engine starts without any other Python
         run: |
-          echo '{"protocolVersion":3,"operation":"probe"}' \
+          echo '{"protocolVersion":4,"operation":"probe"}' \
             | env -i HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 \
               src-tauri/engine/python/bin/python3 -I runtime/bridge.py
       - name: Bundle Aulo with the engine

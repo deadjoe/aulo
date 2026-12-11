@@ -783,7 +783,7 @@ mod tests {
             }),
             creation: Err("not checked".into()),
             engine: Err("not started".into()),
-            engine_json: Some("{\n  \"groove\": \"1.0.16\"\n}".into()),
+            engine_json: Some("{\n  \"groove\": \"1.0.17\"\n}".into()),
             models: vec![("State".into(), "verified (Music models are ready.)".into())],
             works: vec![failed],
         });
@@ -812,7 +812,7 @@ mod tests {
         assert!(text.contains("Windows 11 (26100) (windows x86_64)"));
         assert!(text.contains("has other letters"));
         assert!(text.contains("reason graphics_driver · stopped while preparing"));
-        assert!(text.contains("Built engine:") && text.contains("{ \"groove\": \"1.0.16\" }"));
+        assert!(text.contains("Built engine:") && text.contains("{ \"groove\": \"1.0.17\" }"));
         assert!(!text.contains("张三") && !text.contains("City"));
     }
 }

@@ -7,6 +7,7 @@ import SettingsPanel from "./SettingsPanel";
 import * as models from "../lib/models";
 import * as settingsApi from "../lib/settings";
 import * as songs from "../lib/songs";
+import * as lyrics from "../lib/covers/lyrics";
 
 vi.mock("./ModelsPanel", () => ({ default: () => <p>Download panel</p> }));
 vi.mock("../lib/models", async (importOriginal) => ({
@@ -25,6 +26,10 @@ vi.mock("../lib/settings", async (importOriginal) => ({
   engineMemory: vi.fn(),
   releaseEngine: vi.fn().mockResolvedValue(undefined),
   saveReport: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("../lib/covers/lyrics", async (importOriginal) => ({
+  ...(await importOriginal<typeof lyrics>()),
+  videoLyricsAvailable: vi.fn(),
 }));
 vi.mock("../lib/songs", async (importOriginal) => ({
   ...(await importOriginal<typeof songs>()),
@@ -50,6 +55,7 @@ function open(section?: Parameters<typeof SettingsPanel>[0]["initialSection"]) {
 }
 
 beforeEach(() => {
+  vi.mocked(lyrics.videoLyricsAvailable).mockResolvedValue(true);
   vi.mocked(settingsApi.getSettings).mockResolvedValue(defaults);
   vi.mocked(settingsApi.updateSettings).mockImplementation((s) =>
     Promise.resolve(s),
@@ -116,6 +122,49 @@ describe("Settings › Creating", () => {
     expect(props.warn).toHaveBeenCalledWith(
       "Aulo couldn’t save your settings.",
     );
+  });
+
+  it("turns lyrics in videos on and picks how they look", async () => {
+    const user = userEvent.setup();
+    open();
+    const toggle = await screen.findByRole("switch", {
+      name: "Lyrics in videos",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(
+      screen.queryByRole("radiogroup", { name: "Lyrics look" }),
+    ).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(settingsApi.updateSettings).toHaveBeenLastCalledWith({
+      ...defaults,
+      videoLyrics: true,
+    });
+    const looks = await screen.findByRole("radiogroup", {
+      name: "Lyrics look",
+    });
+    expect(within(looks).getByRole("radio", { name: "Focus" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(looks).getAllByRole("radio")).toHaveLength(4);
+    await user.click(within(looks).getByRole("radio", { name: "Roll" }));
+    expect(settingsApi.updateSettings).toHaveBeenLastCalledWith({
+      ...defaults,
+      videoLyrics: true,
+      lyricsStyle: "roll",
+    });
+    expect(screen.getByText(/scroll up gently/)).toBeVisible();
+  });
+
+  it("says when this computer can't line up lyrics yet", async () => {
+    vi.mocked(lyrics.videoLyricsAvailable).mockResolvedValue(false);
+    open();
+    expect(
+      await screen.findByText("Not available on this computer yet."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("switch", { name: "Lyrics in videos" }),
+    ).toBeDisabled();
   });
 
   it("offers to free memory only while it is held and no song is being made", async () => {

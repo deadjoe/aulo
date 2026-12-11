@@ -5,6 +5,7 @@ mod drafts;
 mod engine;
 #[cfg(any(target_os = "macos", test))]
 mod install_place;
+mod lyrics;
 mod models;
 mod plan;
 mod runner;
@@ -404,6 +405,8 @@ pub fn run() {
             songs::remove_from_playlist,
             songs::song_waveform,
             songs::song_features,
+            lyrics::song_lyrics,
+            lyrics::video_lyrics_available,
             songs::save_cover,
             songs::export_song,
             video::song_motion,

@@ -13,17 +13,21 @@ import {
   type CoverRecipe,
 } from "./recipe";
 import { canDrawCovers, coverJpeg } from "./render";
+import type { LyricsStyle } from "../settings";
 
 export interface Covers {
   /** Every song's cover: the saved one, or the one it will get. */
   recipes: Map<string, CoverRecipe>;
   /** Settings › Song titles on covers. */
   titles: boolean;
+  /** Settings › Lyrics in videos: how they look, or null when they are off. */
+  lyrics?: LyricsStyle | null;
 }
 
 export const CoverContext = createContext<Covers>({
   recipes: new Map(),
   titles: false,
+  lyrics: null,
 });
 
 /** The cover sizes Aulo saves: the picture, and a small copy for lists. */

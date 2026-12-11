@@ -9,6 +9,7 @@ import {
   VideoCancelled,
   type VideoShape,
 } from "../lib/covers/video";
+import { songLyrics } from "../lib/covers/lyrics";
 import {
   displayTitle,
   exportSong,
@@ -93,6 +94,8 @@ export default function DownloadDialog({
   const [saving, setSaving] = useState(false);
   /** 0..1 while a video is being made. */
   const [progress, setProgress] = useState<number | null>(null);
+  /** True while the lyrics are being lined up with the singing, before the frames. */
+  const [timing, setTiming] = useState(false);
   const [error, setError] = useState("");
   const stop = useRef<AbortController | null>(null);
   const title = displayTitle(song.request);
@@ -110,12 +113,20 @@ export default function DownloadDialog({
         shape,
         title: covers.titles ? title : null,
         transport: tauriTransport(song.id, title),
+        lyrics: covers.lyrics
+          ? { load: () => songLyrics(song.id), style: covers.lyrics }
+          : null,
+        onStage: (stage) => {
+          setTiming(stage === "lyrics");
+          setProgress(0);
+        },
         onProgress: setProgress,
         signal: controller.signal,
       });
     } finally {
       stop.current = null;
       setProgress(null);
+      setTiming(false);
     }
   }
 
@@ -233,12 +244,17 @@ export default function DownloadDialog({
               aria-label="Making the video"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(progress * 100)}
+              aria-valuenow={timing ? undefined : Math.round(progress * 100)}
             >
-              <span style={{ width: `${progress * 100}%` }} />
+              <span
+                className={timing ? "waiting" : undefined}
+                style={timing ? undefined : { width: `${progress * 100}%` }}
+              />
             </div>
             <p>
-              Making your video… {Math.round(progress * 100)}%
+              {timing
+                ? "Lining up the lyrics with the singing…"
+                : `Making your video… ${Math.round(progress * 100)}%`}
               <button
                 className="text-button"
                 onClick={() => stop.current?.abort()}

@@ -1834,6 +1834,26 @@ input[type="range"]:disabled {
   background: var(--accent);
   transition: width 0.2s ease;
 }
+/* While the lyrics are lined up: a short bar that glides back and forth. */
+.video-progress-bar span.waiting {
+  width: 30%;
+  animation: lyrics-wait 1.4s ease-in-out infinite alternate;
+}
+@keyframes lyrics-wait {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(233%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .video-progress-bar span.waiting {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+}
 .video-progress p {
   display: flex;
   align-items: center;

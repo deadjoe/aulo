@@ -10,7 +10,7 @@ use std::{
 };
 use tauri::Manager;
 
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -112,7 +112,7 @@ struct Probe {
 /// The YUE2 // GROOVE and YuE2 releases Aulo is built and tested with. The engine build,
 /// the bridge and the model manifests name the same releases; a test keeps them in step,
 /// so a groove upgrade cannot leave one of them behind.
-pub const GROOVE_VERSION: &str = "1.0.16";
+pub const GROOVE_VERSION: &str = "1.0.17";
 pub const YUE_VERSION: &str = "0.1.6";
 
 fn parse_probe(bytes: &[u8]) -> Result<EngineStatus, String> {
@@ -253,11 +253,9 @@ fn probe_process(python: &Path, timeout: Duration) -> Result<EngineStatus, Strin
         let mut bytes = Vec::new();
         output.take(65537).read_to_end(&mut bytes).map(|_| bytes)
     });
-    let input_result = child
-        .stdin
-        .take()
-        .ok_or("Missing engine input")?
-        .write_all(b"{\"protocolVersion\":3,\"operation\":\"probe\"}\n");
+    let input_result = child.stdin.take().ok_or("Missing engine input")?.write_all(
+        format!("{{\"protocolVersion\":{PROTOCOL_VERSION},\"operation\":\"probe\"}}\n").as_bytes(),
+    );
     let started = Instant::now();
     let result = loop {
         if input_result.is_err() {
@@ -368,7 +366,7 @@ mod tests {
 
     use super::*;
 
-    const GOOD: &str = r#"{"protocolVersion":3,"event":"probe","engineVersion":"1.0.16","yueVersion":"0.1.6","device":"mps","backend":"torch"}"#;
+    const GOOD: &str = r#"{"protocolVersion":4,"event":"probe","engineVersion":"1.0.17","yueVersion":"0.1.6","device":"mps","backend":"torch"}"#;
 
     #[test]
     fn the_engine_never_writes_bytecode_and_always_speaks_utf8() {
@@ -433,10 +431,10 @@ mod tests {
     fn rejects_noise_wrong_versions_and_unknown_backends() {
         for bad in [
             format!("log\n{GOOD}"),
-            GOOD.replace("1.0.16", "1.0.17"),
+            GOOD.replace("1.0.17", "1.0.18"),
             GOOD.replace("\"torch\"", "\"vllm\""),
             GOOD.replace("\"probe\"", "\"completed\""),
-            GOOD.replace(":3,", ":2,"),
+            GOOD.replace(":4,", ":3,"),
         ] {
             assert!(parse_probe(bad.as_bytes()).is_err());
         }

@@ -39,11 +39,11 @@ const song = {
 } as unknown as Song;
 const recipe = chooseCover("s1", "synthwave", []);
 
-function open(titles = false) {
+function open(titles = false, lyrics: "focus" | "sweep" | null = null) {
   const props = { onClose: vi.fn(), onDone: vi.fn() };
   render(
     <CoverContext.Provider
-      value={{ recipes: new Map([["s1", recipe]]), titles }}
+      value={{ recipes: new Map([["s1", recipe]]), titles, lyrics }}
     >
       <DownloadDialog song={song} {...props} />
     </CoverContext.Provider>,
@@ -112,5 +112,39 @@ describe("Download › Video", () => {
     ).toBeEnabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(props.onDone).not.toHaveBeenCalled();
+  });
+
+  it("asks for lyrics in the chosen look only when they are on", async () => {
+    const user = userEvent.setup();
+    let stage: (s: "lyrics" | "video") => void = () => {};
+    makeVideo.mockImplementation(
+      (options: { onStage: (s: "lyrics" | "video") => void }) => {
+        stage = options.onStage;
+        return new Promise(() => {});
+      },
+    );
+    open(false, "sweep");
+    await user.click(screen.getByRole("radio", { name: /Video/ }));
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    expect(makeVideo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lyrics: { load: expect.any(Function), style: "sweep" },
+      }),
+    );
+    stage("lyrics");
+    expect(
+      await screen.findByText("Lining up the lyrics with the singing…"),
+    ).toBeVisible();
+    stage("video");
+    expect(await screen.findByText(/Making your video… 0%/)).toBeVisible();
+    cleanup();
+    makeVideo.mockReset();
+    makeVideo.mockImplementation(() => new Promise(() => {}));
+    open(false, null);
+    await user.click(screen.getByRole("radio", { name: /Video/ }));
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    expect(makeVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ lyrics: null }),
+    );
   });
 });

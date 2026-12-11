@@ -33,6 +33,7 @@ import {
   type StorageUsage,
 } from "../lib/settings";
 import { appVersion, deleteSongs, type Song } from "../lib/songs";
+import { LYRICS_STYLES, videoLyricsAvailable } from "../lib/covers/lyrics";
 
 type Section = "creating" | "storage" | "models" | "assistant" | "about";
 
@@ -173,6 +174,20 @@ function CreatingSection({
   );
   const [memory, refresh] = usePolling(load, 3000);
   const [freeing, setFreeing] = useState(false);
+  // Only the PyTorch engine can line up lyrics for now; null until known.
+  const [lyricsHere, setLyricsHere] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    videoLyricsAvailable().then(
+      (yes) => active && setLyricsHere(yes),
+      () => active && setLyricsHere(false),
+    );
+    return () => {
+      active = false;
+    };
+  }, [desktop]);
+  const lyricsStyle = LYRICS_STYLES.find((s) => s.id === settings.lyricsStyle);
   return (
     <>
       <Row
@@ -205,6 +220,40 @@ function CreatingSection({
           }
         />
       </Row>
+      <Row
+        title="Lyrics in videos"
+        detail={
+          lyricsHere === false
+            ? "Not available on this computer yet."
+            : "Shows the lyrics in song videos, in time with the singing. Aulo lines them up the first time you make a video of a song, which takes a moment."
+        }
+      >
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.videoLyrics && lyricsHere !== false}
+          aria-label="Lyrics in videos"
+          disabled={lyricsHere === false}
+          className={
+            settings.videoLyrics && lyricsHere !== false
+              ? "switch on"
+              : "switch"
+          }
+          onClick={() =>
+            onChange({ ...settings, videoLyrics: !settings.videoLyrics })
+          }
+        />
+      </Row>
+      {settings.videoLyrics && lyricsHere !== false && (
+        <Row title="Lyrics look" detail={lyricsStyle?.note}>
+          <Choice
+            label="Lyrics look"
+            value={settings.lyricsStyle}
+            options={LYRICS_STYLES.map((s) => [s.id, s.label])}
+            onChange={(lyricsStyle) => onChange({ ...settings, lyricsStyle })}
+          />
+        </Row>
+      )}
       <Row
         title="Between songs"
         detail={

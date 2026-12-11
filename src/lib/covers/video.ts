@@ -8,6 +8,8 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import type { CoverRecipe } from "./recipe";
+import type { LyricsStyle } from "../settings";
+import { drawLyrics, drawLyricsScrim, type LyricLine } from "./lyrics";
 import {
   coverPixels,
   drawTitle,
@@ -162,15 +164,18 @@ export function packFrames(
   return out;
 }
 
-/** The parts of the picture that never move: title and "Made with Aulo". */
+/** The parts of the picture that never move: title and "Made with Aulo", and, for a
+ * video with lyrics, the soft shade that keeps them readable. */
 export function drawOverlay(
   context: CanvasRenderingContext2D,
   width: number,
   height: number,
   title: string | null,
+  shaded = false,
 ) {
   const short = Math.min(width, height);
   const bottom = height - height * 0.09;
+  if (shaded) drawLyricsScrim(context, width, height);
   if (title) drawTitle(context, title, width, height, 0.09);
   const size = Math.round(short * 0.024);
   context.save();
@@ -234,6 +239,8 @@ export async function makeVideo({
   shape,
   title,
   transport,
+  lyrics,
+  onStage,
   onProgress,
   signal,
 }: {
@@ -242,6 +249,11 @@ export async function makeVideo({
   /** Written on the video when the person has titles on. */
   title: string | null;
   transport: VideoTransport;
+  /** The song's timed lyrics, fetched once the save window has been answered, and how
+   * they look. Without it the video has no lyrics. */
+  lyrics?: { load: () => Promise<LyricLine[]>; style: LyricsStyle } | null;
+  /** "lyrics" while the lyrics are being lined up, then "video". */
+  onStage?: (stage: "lyrics" | "video") => void;
   onProgress?: (share: number) => void;
   signal?: AbortSignal;
 }): Promise<string | null> {
@@ -251,12 +263,25 @@ export async function makeVideo({
   await titleFontReady();
   try {
     await document.fonts?.load(`500 40px ${UI_FONT}`);
+    if (lyrics) await document.fonts?.load(`650 40px ${UI_FONT}`);
   } catch {
     /* the fallback face is fine */
   }
   const start = await transport.start(width, height);
   if (!start) return null;
   const { job, fps, frames, motion } = start;
+  let lines: LyricLine[] = [];
+  if (lyrics) {
+    onStage?.("lyrics");
+    try {
+      lines = await lyrics.load();
+      if (signal?.aborted) throw new VideoCancelled();
+    } catch (e) {
+      await transport.cancel(job).catch(() => undefined);
+      throw e;
+    }
+  }
+  onStage?.("video");
 
   const overlay = document.createElement("canvas");
   overlay.width = width;
@@ -267,7 +292,7 @@ export async function makeVideo({
   canvas.height = height;
   const context = canvas.getContext("2d", { alpha: false });
   if (!overlayContext || !context) throw new Error("No drawing surface.");
-  drawOverlay(overlayContext, width, height, title);
+  drawOverlay(overlayContext, width, height, title, lines.length > 0);
   const picture = context.createImageData(width, height);
 
   let failure: unknown = null;
@@ -321,6 +346,16 @@ export async function makeVideo({
         throw new Error("The video could not be drawn.");
       context.putImageData(picture, 0, 0);
       context.drawImage(overlay, 0, 0);
+      if (lines.length)
+        drawLyrics(
+          context,
+          width,
+          height,
+          lines,
+          i / fps,
+          lyrics!.style,
+          title !== null,
+        );
       drawProgress(context, width, height, i / Math.max(1, frames - 1));
       const frame = new VideoFrame(canvas, {
         timestamp: Math.round((i * 1e6) / fps),

@@ -4,8 +4,8 @@ No web server, Gradio handlers, model downloads, or inference implementation.
 stdout is reserved for newline-delimited JSON events.
 
 A process either answers one ``probe`` and exits, or ``serve``s: it keeps the loaded
-model between songs and reads ``generate``, ``cancel`` and ``shutdown`` commands
-from stdin, one JSON object per line, until the host shuts it down.
+model between songs and reads ``generate``, ``lyrics``, ``cancel`` and ``shutdown``
+commands from stdin, one JSON object per line, until the host shuts it down.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ import queue
 import threading
 import traceback
 
-PROTOCOL_VERSION = 3
-GROOVE_VERSION = "1.0.16"
+PROTOCOL_VERSION = 4
+GROOVE_VERSION = "1.0.17"
 YUE_VERSION = "0.1.6"
 # One generate line at its longest (every lyric character escaped to six bytes, long
 # folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).
@@ -219,7 +219,7 @@ def validate_request(request):
 
 
 def validate_command(command):
-    """A command while serving: ``generate``, ``cancel`` or ``shutdown``."""
+    """A command while serving: ``generate``, ``lyrics``, ``cancel`` or ``shutdown``."""
     if not isinstance(command, dict):
         raise ValueError("Invalid command.")
     operation = command.get("operation")
@@ -232,6 +232,13 @@ def validate_command(command):
     if operation == "cancel":
         if set(command) != {"operation", "workId"}:
             raise ValueError("Unexpected cancel fields.")
+        return operation
+    if operation == "lyrics":
+        if set(command) != {"operation", "workId", "modelRoot", "outputRoot"}:
+            raise ValueError("Unexpected lyrics fields.")
+        for key in ("modelRoot", "outputRoot"):
+            if not isinstance(command[key], str) or not Path(command[key]).is_absolute():
+                raise ValueError(f"{key} must be an absolute application-owned path.")
         return operation
     if operation != "generate":
         raise ValueError("Unknown engine command.")
@@ -320,6 +327,37 @@ class Engine:
             adapter.close_pipeline(self.pipe)
         self.pipe, self.key = None, None
 
+    def loaded(self, adapter, gguf_engine, request, report):
+        """The pipeline for ``request``'s model folder, loading it when needed."""
+        if self.runtime.get("backend") is None:
+            raise RuntimeError("A supported accelerator is required.")
+        root = Path(request["modelRoot"]).resolve(strict=True)
+        model, vae = root / "YuE2-3B", root / "YuE2-Vae"
+        if not model.is_dir() or not vae.is_dir():
+            raise ValueError("The music model folder is incomplete.")
+        return self.pipeline(adapter, gguf_engine, model, vae, report)
+
+    def lyrics(self, request, report, cancelled):
+        """Time the lyric lines of the finished song in ``outputRoot/workId`` with GROOVE's
+        lyric timing (YuE2's own attention) and save them there as lyrics-timing.json."""
+        from yue2_groove import adapter, gguf_engine, lyric_timing
+
+        if self.runtime.get("backend") == "gguf":
+            raise NotImplementedError("Lyric timing needs the PyTorch engine for now.")
+        work = Path(request["outputRoot"]) / request["workId"]
+        if not (work / "semantic.npy").is_file() or not (work / "prefix.npy").is_file():
+            raise FileNotFoundError("This song has no saved performance to time.")
+        try:
+            report("progress", stage="preparing")
+            pipe = self.loaded(adapter, gguf_engine, request, report)
+            if cancelled():
+                raise InterruptedError("Cancelled before timing the lyrics")
+            report("progress", stage="lyrics")
+            lines = lyric_timing.compute(pipe, work, cancelled=cancelled)
+            return {"lyrics": lyric_timing.FILE, "lines": len(lines)}
+        finally:
+            release_cache()
+
     def generate(self, request, report, cancelled):
         """Generate one song into ``outputRoot/workId``; returns the playable result."""
         from yue2_groove import adapter, gguf_engine
@@ -327,10 +365,6 @@ class Engine:
 
         if self.runtime.get("backend") is None:
             raise RuntimeError("A supported accelerator is required.")
-        root = Path(request["modelRoot"]).resolve(strict=True)
-        model, vae = root / "YuE2-3B", root / "YuE2-Vae"
-        if not model.is_dir() or not vae.is_dir():
-            raise ValueError("The music model folder is incomplete.")
         style, lyrics = song_texts(request)
         output = Path(request["outputRoot"])
         output.mkdir(parents=True, exist_ok=True)
@@ -340,7 +374,7 @@ class Engine:
         pending.write_text(json.dumps({"state": "running"}), encoding="utf-8")
         try:
             report("progress", stage="preparing")
-            pipe = self.pipeline(adapter, gguf_engine, model, vae, report)
+            pipe = self.loaded(adapter, gguf_engine, request, report)
             if cancelled():
                 raise InterruptedError("Cancelled before generation")
             song_request = adapter.song_request(
@@ -509,13 +543,16 @@ def serve(runtime, commands, report):
                 continue
             work_id = command["workId"]
             commands.begin(work_id)
+            run = engine.lyrics if operation == "lyrics" else engine.generate
             try:
-                result = engine.generate(
+                result = run(
                     command,
                     lambda event, **fields: report(event, workId=work_id, **fields),
                     commands.cancel.is_set,
                 )
-                report("completed", workId=work_id, work=result)
+                # A song's result is its "work"; lyrics answer with what they saved.
+                key = "lyrics" if operation == "lyrics" else "work"
+                report("completed", workId=work_id, **{key: result})
             except InterruptedError:
                 report("cancelled", workId=work_id)
             except Exception as error:

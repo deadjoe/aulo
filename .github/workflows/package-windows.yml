@@ -42,7 +42,7 @@ jobs:
           $env:PYTHONDONTWRITEBYTECODE = "1"
           $env:HF_HUB_OFFLINE = "1"
           Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
-          '{"protocolVersion":3,"operation":"probe"}' |
+          '{"protocolVersion":4,"operation":"probe"}' |
             src-tauri/engine/python/python.exe -I runtime/bridge.py
       - name: Bundle Aulo with the engine
         run: npm run bundle -- --bundles nsis
@@ -69,7 +69,7 @@ jobs:
           $env:HF_HUB_OFFLINE = "1"
           Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
           # The app writes this same bridge.py out when it starts the engine.
-          '{"protocolVersion":3,"operation":"probe"}' |
+          '{"protocolVersion":4,"operation":"probe"}' |
             & (Join-Path $dir engine/python/python.exe) -I runtime/bridge.py
           if ($LASTEXITCODE -ne 0) { throw "the installed engine did not start" }
       - name: Uninstall keeps models unless the app data goes too, and then takes them all
