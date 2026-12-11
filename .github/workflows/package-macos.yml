@@ -39,7 +39,16 @@ jobs:
               src-tauri/engine/python/bin/python3 -I runtime/bridge.py
       - name: Bundle Aulo with the engine
         run: npm run bundle -- --bundles app,dmg
+      - name: Audit the engine in the final app bundle
+        run: >-
+          python3 scripts/check_engine.py
+          src-tauri/target/release/bundle/macos/Aulo.app/Contents/Resources/engine
+          --report artifacts/engine-audit-macos.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Aulo-macos-arm64
           path: src-tauri/target/release/bundle/dmg/*.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Aulo-macos-engine-audit
+          path: artifacts/engine-audit-macos.json

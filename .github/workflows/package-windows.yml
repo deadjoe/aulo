@@ -72,6 +72,8 @@ jobs:
           '{"protocolVersion":4,"operation":"probe"}' |
             & (Join-Path $dir engine/python/python.exe) -I runtime/bridge.py
           if ($LASTEXITCODE -ne 0) { throw "the installed engine did not start" }
+          python scripts/check_engine.py (Join-Path $dir engine) --report artifacts/engine-audit-windows.json
+          if ($LASTEXITCODE -ne 0) { throw "the installed engine audit failed" }
       - name: Uninstall keeps models unless the app data goes too, and then takes them all
         shell: pwsh
         run: |
@@ -117,3 +119,7 @@ jobs:
         with:
           name: Aulo-windows-x64
           path: src-tauri/target/release/bundle/nsis/*.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Aulo-windows-engine-audit
+          path: artifacts/engine-audit-windows.json
