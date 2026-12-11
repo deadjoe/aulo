@@ -14,7 +14,7 @@ Upgrading GROOVE or YuE2 touches the engine build (and its locks: run `scripts/l
 
 The Rust `engine_status` command uses only the engine inside the app bundle. Debug builds may instead use an absolute `AULO_DEV_PYTHON` interpreter, or an engine built into `src-tauri/engine`. Release builds ignore both. No interpreter selector, command field, or dependency configuration is exposed to users. There is no PATH search or shell invocation, and the engine never writes bytecode into the signed bundle.
 
-The probe checks the installed GROOVE 1.0.16 and YuE2 0.1.6 versions, imports the real adapter and PyTorch, and reports the engine it would run:
+The probe checks the installed GROOVE 1.0.17 and YuE2 0.1.6 versions, imports the real adapter and PyTorch, and reports the engine it would run:
 
 - The engine plan (see Engine plan below) chooses PyTorch or the GGUF engine (yue2.cpp) and is passed as `AULO_ENGINE`; only without a plan (development) does GROOVE's `gguf_engine.auto_backend` decide, which also sees NVIDIA cards that a CPU-only PyTorch cannot.
 - On CUDA without a usable FlashAttention kernel, GROOVE's eager decoder is used, as in `webui/runtime.effective_backend`.
@@ -41,6 +41,12 @@ The bridge maps the controls onto GROOVE's documented recipes ([GENERATION_CREAT
 YuE2 has no instrumental switch. For an instrumental the bridge hands the style to `yue2_groove.instrumental.prepare`, which drops style parts that name a voice or a sung language, adds upstream's no-voice conditions, plans the score with section tags only, moves every Vocal note to the instrument part and returns the request that renders that fixed score; a cut-off or unconvertible score is planned once more with the next seed, then GROOVE falls back to its plain recipe. `instrumental.json` and `instrumental/plan.abc` stay in the work folder. Vocals become rarer, not impossible (GROOVE 1.0.16's blind tests: 5 of 12 styles still had a voice, against 8 of 12 for the plain recipe), so the UI says a voice can still slip in and suggests creating the song again. Plan mode is always `full`, ODE steps are GROOVE's default 32, the seed is random per song and recorded with it, and the semantic budget is trimmed to the model context as GROOVE does.
 
 The engine reports real stages (preparing, writing, performing, rendering, mixing, saving) and NAR/VAE step counts. The interface does not show them: like Suno, it shows a spinner on the song's cover and "Creating…", because stage names mean nothing to the people Aulo is for. The stages remain in each record for diagnostics and the watchdog. Completed output must contain decodable, nonempty audio, and artifacts are flushed before the pending marker is removed. Cancelled and failed runs keep a pending marker with their state.
+
+## Lyrics in videos
+
+With Settings › Lyrics in videos on (off by default), a song video shows the song's lyrics in time with the singing. The bridge's `lyrics` command runs GROOVE's lyric timing (`yue2_groove.lyric_timing`, GROOVE 1.0.17): one teacher-forced pass of YuE2's AR model over the song's own saved tokens follows the attention heads that track the sung word, and a monotonic alignment turns that into line times. No extra model is downloaded. The answer is saved as `lyrics-timing.json` in the song's folder, so it is computed once per song (about 5 to 14 seconds on an M-series Mac, plus loading the model when the engine is not running) and reused for every later video. Section labels and stage directions the model never sings are left out. Lyrics jobs go ahead of queued songs in the same engine process; a song being made finishes first.
+
+Only the PyTorch engine can time lyrics: yue2.cpp computes attention without forming the probabilities, so GGUF computers (Windows, 16–23 GB Macs) show the setting as not available yet. Four looks are offered: Focus (default), Sweep, Roll and Caption (`src/lib/covers/lyrics.ts`).
 
 ## Engine plan
 

@@ -81,7 +81,7 @@ npm run engine
 npm run bundle -- --bundles app,dmg
 ```
 
-Debug builds use `src-tauri/engine` when it exists, or an existing GROOVE 1.0.16 environment via `AULO_DEV_PYTHON=/absolute/path/to/python npm run desktop`. Release builds use only the engine inside the app.
+Debug builds use `src-tauri/engine` when it exists, or an existing GROOVE 1.0.17 environment via `AULO_DEV_PYTHON=/absolute/path/to/python npm run desktop`. Release builds use only the engine inside the app.
 
 ## Product boundaries
 

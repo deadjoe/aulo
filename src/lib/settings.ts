@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { displayTitle, type Song } from "./songs";
 
 export type KeepReady = "saveMemory" | "faster";
+export type LyricsStyle = "focus" | "sweep" | "roll" | "caption";
 
 export interface Settings {
   notifyWhenDone: boolean;
@@ -10,6 +11,9 @@ export interface Settings {
   emptyTrashAfterDays: number | null;
   /** Write each song's title on its cover in downloads, shares and the song page. */
   coverTitles: boolean;
+  /** Show the lyrics, timed to the singing, in the videos Aulo makes. */
+  videoLyrics: boolean;
+  lyricsStyle: LyricsStyle;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -17,6 +21,8 @@ export const DEFAULT_SETTINGS: Settings = {
   keepReady: "saveMemory",
   emptyTrashAfterDays: null,
   coverTitles: false,
+  videoLyrics: false,
+  lyricsStyle: "focus",
 };
 
 export interface StorageUsage {

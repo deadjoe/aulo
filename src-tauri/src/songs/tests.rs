@@ -126,17 +126,17 @@ fn the_longest_request_fits_in_one_engine_line() {
 fn a_failure_without_a_song_belongs_to_the_song_in_the_engine() {
     let event = |json: &str| serde_json::from_str::<EngineEvent>(json).unwrap();
     let ours =
-        format!(r#"{{"protocolVersion":3,"event":"progress","workId":"{ID}","stage":"writing"}}"#);
+        format!(r#"{{"protocolVersion":4,"event":"progress","workId":"{ID}","stage":"writing"}}"#);
     assert!(concerns(&event(&ours), ID));
     let other =
-        r#"{"protocolVersion":3,"event":"failed","workId":"fedcba9876543210fedcba9876543210"}"#;
+        r#"{"protocolVersion":4,"event":"failed","workId":"fedcba9876543210fedcba9876543210"}"#;
     assert!(!concerns(&event(other), ID));
     assert!(concerns(
-        &event(r#"{"protocolVersion":3,"event":"failed","message":"rejected"}"#),
+        &event(r#"{"protocolVersion":4,"event":"failed","message":"rejected"}"#),
         ID
     ));
     assert!(!concerns(
-        &event(r#"{"protocolVersion":3,"event":"progress"}"#),
+        &event(r#"{"protocolVersion":4,"event":"progress"}"#),
         ID
     ));
 }
@@ -293,7 +293,7 @@ fn events_update_progress_and_completion_requires_real_audio() {
     let folder = temp.path();
     let mut w = work(ID, SongState::Running);
     let progress = parse_event(
-        br#"{"protocolVersion":3,"event":"progress","stage":"rendering","completed":3,"total":32}"#,
+        br#"{"protocolVersion":4,"event":"progress","stage":"rendering","completed":3,"total":32}"#,
     )
     .unwrap();
     assert!(apply_event(&mut w, &progress, folder));
@@ -306,10 +306,10 @@ fn events_update_progress_and_completion_requires_real_audio() {
         })
     );
     let unknown =
-        parse_event(br#"{"protocolVersion":3,"event":"progress","stage":"hacking"}"#).unwrap();
+        parse_event(br#"{"protocolVersion":4,"event":"progress","stage":"hacking"}"#).unwrap();
     assert!(!apply_event(&mut w, &unknown, folder));
     let done = parse_event(
-        br#"{"protocolVersion":3,"event":"completed","work":{"audio":"audio.flac","duration":61.5}}"#,
+        br#"{"protocolVersion":4,"event":"completed","work":{"audio":"audio.flac","duration":61.5}}"#,
     )
     .unwrap();
     assert!(!apply_event(&mut w, &done, folder));
@@ -343,12 +343,12 @@ fn engine_process_serves_commands_and_streams_events() {
     let command = fixture_engine(
         dir.path(),
         &format!(
-            "read first; echo \"$first\" > '{0}'\necho noise\necho '{{\"protocolVersion\":3,\"event\":\"ready\"}}'\nread cmd; echo \"$cmd\" >> '{0}'\necho '{{\"protocolVersion\":3,\"event\":\"progress\",\"stage\":\"writing\",\"workId\":\"{1}\"}}'\nread done; echo \"$done\" >> '{0}'\n",
+            "read first; echo \"$first\" > '{0}'\necho noise\necho '{{\"protocolVersion\":4,\"event\":\"ready\"}}'\nread cmd; echo \"$cmd\" >> '{0}'\necho '{{\"protocolVersion\":4,\"event\":\"progress\",\"stage\":\"writing\",\"workId\":\"{1}\"}}'\nread done; echo \"$done\" >> '{0}'\n",
             captured.display(),
             ID
         ),
     );
-    let process = EngineProcess::start(command, None, 3, Duration::from_secs(5)).expect("ready");
+    let process = EngineProcess::start(command, None, 4, Duration::from_secs(5)).expect("ready");
     process
         .send(&generate_command(
             ID,
@@ -380,7 +380,7 @@ fn engines_that_never_become_ready_are_stopped() {
     for body in ["exit 1\n", "exec sleep 30\n"] {
         let started = std::time::Instant::now();
         let command = fixture_engine(dir.path(), body);
-        assert!(EngineProcess::start(command, None, 3, Duration::from_millis(300)).is_err());
+        assert!(EngineProcess::start(command, None, 4, Duration::from_millis(300)).is_err());
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 }
@@ -391,9 +391,9 @@ fn a_crashed_engine_reports_closed_output() {
     let dir = tempfile::tempdir().unwrap();
     let command = fixture_engine(
         dir.path(),
-        "read first\necho '{\"protocolVersion\":3,\"event\":\"ready\"}'\nexit 3\n",
+        "read first\necho '{\"protocolVersion\":4,\"event\":\"ready\"}'\nexit 3\n",
     );
-    let process = EngineProcess::start(command, None, 3, Duration::from_secs(5)).unwrap();
+    let process = EngineProcess::start(command, None, 4, Duration::from_secs(5)).unwrap();
     assert!(matches!(
         process.next(Duration::from_secs(5)),
         Ok(Output::Closed)

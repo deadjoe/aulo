@@ -36,6 +36,21 @@ impl KeepReady {
     }
 }
 
+/// How lyrics look in song videos (Settings › Lyrics in videos).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum LyricsStyle {
+    /// The line being sung, large and centred, with the next one waiting below.
+    #[default]
+    Focus,
+    /// The line lights up as it is sung.
+    Sweep,
+    /// Three lines that scroll, like a music app's lyrics page.
+    Roll,
+    /// One small line near the bottom, like film subtitles.
+    Caption,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -47,6 +62,9 @@ pub struct Settings {
     pub empty_trash_after_days: Option<u32>,
     /// Write each song's title on its cover in downloads, shares and the song page.
     pub cover_titles: bool,
+    /// Show a song's lyrics, timed to the singing, in the videos Aulo makes.
+    pub video_lyrics: bool,
+    pub lyrics_style: LyricsStyle,
 }
 
 impl Default for Settings {
@@ -57,6 +75,8 @@ impl Default for Settings {
             keep_ready: KeepReady::SaveMemory,
             empty_trash_after_days: None,
             cover_titles: false,
+            video_lyrics: false,
+            lyrics_style: LyricsStyle::Focus,
         }
     }
 }
@@ -146,6 +166,8 @@ mod tests {
         assert_eq!(defaults.keep_ready, KeepReady::SaveMemory);
         assert_eq!(defaults.empty_trash_after_days, None);
         assert!(!defaults.cover_titles);
+        assert!(!defaults.video_lyrics);
+        assert_eq!(defaults.lyrics_style, LyricsStyle::Focus);
         fs::write(dir.path().join(FILE), b"{not json").unwrap();
         assert_eq!(load(dir.path()), Settings::default());
         // A value Settings never offers is not trusted.
@@ -162,12 +184,18 @@ mod tests {
             keep_ready: KeepReady::Faster,
             empty_trash_after_days: Some(30),
             cover_titles: true,
+            video_lyrics: true,
+            lyrics_style: LyricsStyle::Roll,
         };
         save(dir.path(), &chosen).unwrap();
         assert_eq!(load(dir.path()), chosen);
         let json: serde_json::Value =
             serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
         assert_eq!(json["keepReady"], "faster");
+        assert_eq!(
+            (&json["videoLyrics"], &json["lyricsStyle"]),
+            (&true.into(), &"roll".into())
+        );
         fs::write(
             dir.path().join(FILE),
             br#"{"keepReady":"faster","future":1}"#,

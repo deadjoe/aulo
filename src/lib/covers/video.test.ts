@@ -177,6 +177,61 @@ describe("song videos", () => {
     expect(times.every((t, i) => i === 0 || t > times[i - 1])).toBe(true);
   });
 
+  it("lines up the lyrics after the save window, then draws them", async () => {
+    const t = transport(30);
+    const stages: string[] = [];
+    const load = vi.fn(async () => {
+      expect(t.start).toHaveBeenCalled();
+      return [{ text: "hello moon", start: 0.2, end: 0.8 }];
+    });
+    const written: string[] = [];
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(
+      new Proxy(
+        {},
+        {
+          get: (_, key) =>
+            key === "measureText"
+              ? () => ({ width: 10 })
+              : key === "fillText"
+                ? (text: string) => written.push(text)
+                : key === "createLinearGradient"
+                  ? () => ({ addColorStop: () => undefined })
+                  : () => undefined,
+          set: () => true,
+        },
+      ) as unknown as CanvasRenderingContext2D,
+    );
+    await makeVideo({
+      recipe,
+      shape: "square",
+      title: null,
+      transport: t,
+      lyrics: { load, style: "focus" },
+      onStage: (stage) => stages.push(stage),
+    });
+    expect(load).toHaveBeenCalledOnce();
+    expect(stages).toEqual(["lyrics", "video"]);
+    expect(written).toContain("hello moon");
+  });
+
+  it("gives the video up when the lyrics can't be lined up", async () => {
+    const t = transport(10);
+    await expect(
+      makeVideo({
+        recipe,
+        shape: "square",
+        title: null,
+        transport: t,
+        lyrics: {
+          load: () => Promise.reject(new Error("no lyrics")),
+          style: "caption",
+        },
+      }),
+    ).rejects.toThrow("no lyrics");
+    expect(t.cancel).toHaveBeenCalledWith("job");
+    expect(t.send).not.toHaveBeenCalled();
+  });
+
   it("does nothing more when the save window is cancelled", async () => {
     const t = transport(10, false);
     expect(

@@ -155,7 +155,11 @@ export default function App() {
   // Every song's cover recipe; finished songs get theirs drawn and saved once.
   const coverPlan = useCoverPlan(allSongs);
   useCoverMaker(allSongs, coverPlan);
-  const covers = { recipes: coverPlan, titles: settings.coverTitles };
+  const covers = {
+    recipes: coverPlan,
+    titles: settings.coverTitles,
+    lyrics: settings.videoLyrics ? settings.lyricsStyle : null,
+  };
   const [workspaceId, setWorkspaceId] = useState(() =>
     remembered("aulo.workspace.v1", DEFAULT_WORKSPACE),
   );

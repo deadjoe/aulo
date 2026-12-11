@@ -29,13 +29,13 @@ def generate_request(directory, **fields):
 
 class BridgeTests(unittest.TestCase):
     def test_first_line_is_probe_or_serve(self):
-        self.assertEqual(bridge.validate_request({"protocolVersion": 3, "operation": "probe"}),
+        self.assertEqual(bridge.validate_request({"protocolVersion": 4, "operation": "probe"}),
                          "probe")
-        self.assertEqual(bridge.validate_request({"protocolVersion": 3, "operation": "serve"}),
+        self.assertEqual(bridge.validate_request({"protocolVersion": 4, "operation": "serve"}),
                          "serve")
-        for request in [[], {}, {"protocolVersion": 2, "operation": "probe"},
-                        {"protocolVersion": 3, "operation": "shell"},
-                        {"protocolVersion": 3, "operation": "probe", "command": "anything"}]:
+        for request in [[], {}, {"protocolVersion": 3, "operation": "probe"},
+                        {"protocolVersion": 4, "operation": "shell"},
+                        {"protocolVersion": 4, "operation": "probe", "command": "anything"}]:
             with self.assertRaises(ValueError):
                 bridge.validate_request(request)
 
@@ -162,7 +162,7 @@ class BridgeTests(unittest.TestCase):
     def test_events_are_versioned(self):
         stream = io.StringIO()
         bridge.emit(stream, "progress", stage="preparing")
-        self.assertEqual(json.loads(stream.getvalue())["protocolVersion"], 3)
+        self.assertEqual(json.loads(stream.getvalue())["protocolVersion"], 4)
 
     def test_commands_cancel_only_the_current_song_and_end_with_shutdown(self):
         other = "f" * 32
@@ -358,6 +358,57 @@ class BridgeTests(unittest.TestCase):
             pending = json.loads((root / "works" / WORK_ID / "pending.json").read_text())
             self.assertEqual(pending["state"], "cancelled")
 
+    def lyrics_request(self, directory):
+        return {"operation": "lyrics", "workId": WORK_ID, "modelRoot": str(directory),
+                "outputRoot": str(Path(directory) / "works")}
+
+    def test_lyrics_commands_are_bounded(self):
+        request = self.lyrics_request(BRIDGE.parent)
+        self.assertEqual(bridge.validate_command(request), "lyrics")
+        for update in [{"outputRoot": "../escape"}, {"modelRoot": None}, {"workId": "../x"},
+                       {"style": "pop"}, {"lyrics": "extra"}]:
+            with self.assertRaises(ValueError):
+                bridge.validate_command(request | update)
+
+    def test_lyrics_are_timed_by_groove_with_the_loaded_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "YuE2-3B").mkdir()
+            (root / "YuE2-Vae").mkdir()
+            work = root / "works" / WORK_ID
+            work.mkdir(parents=True)
+            for name in ("prefix.npy", "semantic.npy"):
+                (work / name).write_bytes(b"test fixture")
+            adapter, _, _, modules = self.fake_engine()
+            timing = Mock(FILE="lyrics-timing.json")
+            timing.compute.return_value = [{"text": "a line"}] * 3
+            modules["yue2_groove"].lyric_timing = timing
+            report = Mock()
+            with patch.dict(sys.modules, modules):
+                engine = bridge.Engine({"device": "mps", "backend": "torch"})
+                result = engine.lyrics(self.lyrics_request(directory), report, lambda: False)
+                # The model stays loaded for songs and later lyrics.
+                engine.lyrics(self.lyrics_request(directory), report, lambda: False)
+            self.assertEqual(result, {"lyrics": "lyrics-timing.json", "lines": 3})
+            self.assertEqual(timing.compute.call_args.args, ("pipeline", work))
+            adapter.load_pipeline.assert_called_once()
+            self.assertIn(("progress",), [c.args for c in report.call_args_list])
+            self.assertIn({"stage": "lyrics"}, [c.kwargs for c in report.call_args_list])
+            self.assertFalse((work / "pending.json").exists())
+
+    def test_lyrics_need_a_finished_song_and_the_pytorch_engine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            adapter, _, _, modules = self.fake_engine()
+            modules["yue2_groove"].lyric_timing = Mock()
+            with patch.dict(sys.modules, modules):
+                with self.assertRaises(FileNotFoundError):
+                    bridge.Engine({"device": "mps", "backend": "torch"}).lyrics(
+                        self.lyrics_request(directory), Mock(), lambda: False)
+                with self.assertRaises(NotImplementedError):
+                    bridge.Engine({"device": "cuda", "backend": "gguf"}).lyrics(
+                        self.lyrics_request(directory), Mock(), lambda: False)
+            adapter.load_pipeline.assert_not_called()
+
     def test_cpu_fallback_is_not_silent(self):
         _, _, _, modules = self.fake_engine()
         with patch.dict(sys.modules, modules):
@@ -385,6 +436,20 @@ class ServeTests(unittest.TestCase):
         self.assertEqual([e for e, _ in events], ["ready", "failed", "completed", "failed"])
         self.assertEqual(events[2][1], WORK_ID)
         engine.close.assert_called_once()
+
+    def test_serve_runs_lyrics_commands_on_the_same_engine(self):
+        events = []
+        engine = Mock()
+        engine.lyrics.return_value = {"lyrics": "lyrics-timing.json", "lines": 2}
+        commands = bridge.Commands(io.BytesIO())
+        commands.queue.put(("lyrics", {"workId": WORK_ID}))
+        commands.queue.put(("shutdown", None))
+        with patch.object(bridge, "Engine", return_value=engine):
+            bridge.serve({"backend": "torch"}, commands,
+                         lambda event, **fields: events.append((event, fields)))
+        engine.generate.assert_not_called()
+        self.assertEqual(events[1], ("completed", {"workId": WORK_ID, "lyrics": {
+            "lyrics": "lyrics-timing.json", "lines": 2}}))
 
 
 class FailureReasonTests(unittest.TestCase):

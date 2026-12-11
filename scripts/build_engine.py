@@ -24,9 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.16"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.17"
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@yue2-v0.1.6"
-GROOVE_VERSION = "1.0.16"
+GROOVE_VERSION = "1.0.17"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
@@ -52,9 +52,9 @@ EXTRAS = ["gguf>=0.10"]
 LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
-# release. Windows always uses it; 16–23 GB Macs do too. GROOVE 1.0.16 still pins e8b39f7:
+# release. Windows always uses it; 16–23 GB Macs do too. GROOVE 1.0.17 still pins e8b39f7:
 # the same source as 1.0.10's assets, rebuilt by its release workflow.
-YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.16"
+YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.17"
 YUE2CPP_ASSETS = {
     "darwin": ("yue2cpp-e8b39f7-macos-arm64-metal.tar.gz",
                "7719221c8bcc7faaa041e139c204d91e88acd647a4296ec7fe24964eafb06c62"),

@@ -16,7 +16,7 @@ use std::{
     fs::{self, File},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{Arc, Condvar, Mutex},
+    sync::{mpsc, Arc, Condvar, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Emitter, Manager};
@@ -491,12 +491,23 @@ pub fn finish(work: &mut Work, result: &Result<(), &'static str>, cancelled: boo
     work.progress = None;
 }
 
+/// What the engine loop does next.
+enum Job {
+    Song(String),
+    Lyrics(String, mpsc::Sender<Result<(), &'static str>>),
+}
+
 #[derive(Default)]
 struct State {
     loaded: bool,
     works: Vec<Work>,
     collections: Collections,
     queue: VecDeque<String>,
+    /// Finished songs whose lyrics wait to be timed for a video, each with the one waiting
+    /// for the answer. They go before songs in the queue: they take seconds, not minutes.
+    lyrics: VecDeque<(String, mpsc::Sender<Result<(), &'static str>>)>,
+    /// The song whose lyrics the engine is timing now.
+    timing: Option<String>,
     /// The work the engine is making now.
     current: Option<String>,
     /// A cancellation for the work being started or run; it survives the gap before sending.
@@ -645,7 +656,10 @@ impl SongService {
         let state = self.0 .0.held();
         EngineMemory {
             loaded: state.child.is_some(),
-            busy: state.current.is_some() || !state.queue.is_empty(),
+            busy: state.current.is_some()
+                || !state.queue.is_empty()
+                || state.timing.is_some()
+                || !state.lyrics.is_empty(),
         }
     }
 
@@ -682,8 +696,12 @@ impl SongService {
                     if state.stopping {
                         return;
                     }
+                    if let Some((id, reply)) = state.lyrics.pop_front() {
+                        state.timing = Some(id.clone());
+                        break Some(Job::Lyrics(id, reply));
+                    }
                     if let Some(id) = state.queue.pop_front() {
-                        break Some(id);
+                        break Some(Job::Song(id));
                     }
                     let decision = idle_wait(engine.is_some(), state.release, state.keep_loaded);
                     state.release = false;
@@ -699,14 +717,17 @@ impl SongService {
                                 .wait_timeout(state, idle)
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                             state = guard;
-                            if waited.timed_out() && state.queue.is_empty() {
+                            if waited.timed_out()
+                                && state.queue.is_empty()
+                                && state.lyrics.is_empty()
+                            {
                                 break None;
                             }
                         }
                     }
                 }
             };
-            let Some(id) = next else {
+            let Some(job) = next else {
                 // Idle: give the model's memory back to the computer.
                 // Forget it only once it has really exited: whoever waits for the
                 // engine to go (removing the models) relies on that.
@@ -715,6 +736,16 @@ impl SongService {
                     self.forget_engine();
                 }
                 continue;
+            };
+            let id = match job {
+                Job::Song(id) => id,
+                Job::Lyrics(id, reply) => {
+                    let result = self.run_lyrics(&app, &id, &mut engine);
+                    self.0 .0.held().timing = None;
+                    // The one waiting may have gone (the video was cancelled).
+                    let _ = reply.send(result);
+                    continue;
+                }
             };
             let result = self.run_one(&app, &id, &mut engine);
             let cancelled = {
@@ -750,6 +781,87 @@ impl SongService {
         Ok(process)
     }
 
+    /// The engine process, started when it is not running.
+    fn running_engine<'a>(
+        &self,
+        app: &tauri::AppHandle,
+        base: &Path,
+        model_root: &Path,
+        engine: &'a mut Option<EngineProcess>,
+    ) -> Result<&'a EngineProcess, &'static str> {
+        if engine.as_ref().is_none_or(|e| !e.alive()) {
+            if let Some(old) = engine.take() {
+                old.kill();
+            }
+            let resources = engine::resources(app).map_err(|_| "engine_damaged")?;
+            *engine = Some(
+                self.start_engine(base, &resources, model_root)
+                    .map_err(|_| "engine_start")?,
+            );
+        }
+        Ok(engine.as_ref().expect("engine started"))
+    }
+
+    /// Time a finished song's lyrics with the engine (lyrics-timing.json in its folder).
+    fn run_lyrics(
+        &self,
+        app: &tauri::AppHandle,
+        id: &str,
+        engine: &mut Option<EngineProcess>,
+    ) -> Result<(), &'static str> {
+        let base = crate::data_dir(app).map_err(|_| "unknown")?;
+        let root = base.join("library");
+        let model_root = models::verified_root(app, &app.state::<models::ModelManager>())
+            .ok_or("models_unverified")?;
+        let _awake = KeepAwake::start();
+        let process = self.running_engine(app, &base, &model_root, engine)?;
+        process
+            .send(&lyrics_command(id, &model_root, &root))
+            .map_err(|_| "engine_stopped")?;
+        loop {
+            match process.next(ENGINE_WATCHDOG) {
+                Ok(Output::Event(event)) if concerns(&event, id) => match event.event.as_str() {
+                    "completed" => return Ok(()),
+                    "failed" | "cancelled" => {
+                        if event.reason.as_deref() == Some("models_damaged") {
+                            models::needs_checking(app);
+                        }
+                        return Err("lyrics_failed");
+                    }
+                    _ => continue,
+                },
+                Ok(Output::Event(_)) => continue,
+                Ok(Output::Closed) => {
+                    if let Some(old) = engine.take() {
+                        old.kill();
+                    }
+                    self.forget_engine();
+                    return Err("engine_stopped");
+                }
+                Err(_) => {
+                    if let Some(old) = engine.take() {
+                        old.kill();
+                    }
+                    self.forget_engine();
+                    return Err("engine_hang");
+                }
+            }
+        }
+    }
+
+    /// Queue a finished song's lyrics for timing; the answer arrives on the receiver.
+    pub fn time_lyrics(
+        &self,
+        app: &tauri::AppHandle,
+        id: &str,
+    ) -> mpsc::Receiver<Result<(), &'static str>> {
+        let (reply, answer) = mpsc::channel();
+        self.0 .0.held().lyrics.push_back((id.to_string(), reply));
+        self.ensure_worker(app);
+        self.0 .1.notify_all();
+        answer
+    }
+
     fn run_one(
         &self,
         app: &tauri::AppHandle,
@@ -782,17 +894,7 @@ impl SongService {
             work.started_ms = Some(now_ms());
         });
         let _awake = KeepAwake::start();
-        if engine.as_ref().is_none_or(|e| !e.alive()) {
-            if let Some(old) = engine.take() {
-                old.kill();
-            }
-            let resources = engine::resources(app).map_err(|_| "engine_damaged")?;
-            *engine = Some(
-                self.start_engine(&base, &resources, &model_root)
-                    .map_err(|_| "engine_start")?,
-            );
-        }
-        let process = engine.as_ref().expect("engine started");
+        let process = self.running_engine(app, &base, &model_root, engine)?;
         process
             .send(&generate_command(id, &request, seed, &model_root, &root))
             .map_err(|_| "engine_stopped")?;
@@ -881,6 +983,15 @@ pub fn concerns(event: &EngineEvent, id: &str) -> bool {
         Some(work) => work == id,
         None => event.event == "failed",
     }
+}
+
+pub fn lyrics_command(id: &str, model_root: &Path, output_root: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "operation": "lyrics",
+        "workId": id,
+        "modelRoot": model_root,
+        "outputRoot": output_root,
+    })
 }
 
 pub fn generate_command(
@@ -1032,7 +1143,11 @@ impl SongService {
     pub fn unload_engine(&self) -> Result<(), String> {
         {
             let mut state = self.0 .0.held();
-            if state.current.is_some() || !state.queue.is_empty() {
+            if state.current.is_some()
+                || !state.queue.is_empty()
+                || state.timing.is_some()
+                || !state.lyrics.is_empty()
+            {
                 return Err("Stop the songs being made first.".into());
             }
             if state.child.is_none() {
