@@ -12,6 +12,12 @@ The baseline is Aulo 0.8.4, commit `b7c385c`, including the macOS DMG and the Wi
 
 Large inference libraries are not removed based on size alone. In particular, Windows CUDA DLLs required by yue2.cpp, macOS Metal libraries and their loader names, Torch's runtime, and transitive Python dependencies remain. Models, original user songs, and the installed application are not modified by the audit.
 
+## Windows baseline
+
+The 0.8.4 NSIS installer is 691,702,199 bytes; its extracted payload is 1,693,229,862 bytes (including installer support files). The largest files are `cublasLt64_12.dll` (674.67 MB), `ggml-cuda.dll` (121.21 MB), and `cublas64_12.dll` (113.72 MB). These are inference libraries and remain. The Vulkan plugin and CPU backend variants also remain rather than changing backend discovery in this maintenance update.
+
+The payload contains 46,423,180 bytes of `.lib` files, 1,130,496 bytes of console wrappers under Python's `Scripts`, and a 2,809,856-byte `protoc.exe`. `.lib` files are MSVC linker inputs, not dynamically loaded DLLs; Aulo's Windows path uses prebuilt GGUF binaries and never compiles Torch extensions. Remove these link inputs and wrappers, but retain every DLL/PYD and all runtime modules. The final installed Windows runtime must pass the same checks after removal.
+
 ## Verification
 
 `runtime/tests/test_engine_packaging.py` exercises preservation of runtime helpers and score data, as well as materializing Python before deleting the alias target. Both packaging workflows audit their final bundle or installed copy with `scripts/check_engine.py`, including isolated imports, a Python child process, instrumental score conversion and style deduplication, runtime metadata and the private bridge probe. Their separate JSON artifacts record every engine file and its size. CPU-only CI probes do not establish Windows GPU generation; that remains a manual test.

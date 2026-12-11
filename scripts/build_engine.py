@@ -158,6 +158,14 @@ def prune(prefix: Path) -> None:
         for entry in bin_dir.iterdir():
             if entry.name != "python3":
                 entry.unlink()
+    if os.name == "nt":
+        # Windows wheels ship MSVC link inputs for building native extensions.
+        # Aulo runs prebuilt DLLs/GGUF and never compiles extensions on the user's
+        # machine. Keep all DLL/PYD files and Python modules; remove link inputs
+        # and the unused console wrappers with build-machine interpreter paths.
+        shutil.rmtree(prefix / "Scripts", ignore_errors=True)
+        for path in prefix.rglob("*.lib"):
+            path.unlink()
     for pattern in ("*.a", "*.pyi", "*.h", "*.hpp", "*.cuh"):
         for path in prefix.rglob(pattern):
             path.unlink(missing_ok=True)

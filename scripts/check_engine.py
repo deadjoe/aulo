@@ -23,6 +23,9 @@ def check(root: Path) -> dict:
     forbidden.extend((site / "torch" / "bin").glob("protoc*"))
     if os.name != "nt":
         forbidden.extend(p for p in (prefix / "bin").iterdir() if p.name != "python3")
+    else:
+        forbidden.append(prefix / "Scripts")
+        forbidden.extend(prefix.rglob("*.lib"))
     leftovers = [str(p.relative_to(root)) for p in forbidden if p.exists() or p.is_symlink()]
     if leftovers:
         raise RuntimeError(f"Unused build resources in the shipped engine: {leftovers}")

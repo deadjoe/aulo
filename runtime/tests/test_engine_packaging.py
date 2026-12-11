@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "build_engine.py"
 spec = importlib.util.spec_from_file_location("build_engine", SCRIPT)
@@ -26,6 +25,8 @@ class PackagingTests(unittest.TestCase):
             remove = ["torch/bin/protoc", "torch/bin/protoc-3.21.12.0",
                       "torch/bin/protoc.exe", "torch/include/unused.h",
                       "yue2_groove/webui/layout.py", "yue2_groove/static/abcjs-basic-min.js"]
+            if os.name == "nt":
+                remove.extend(["torch/lib/torch_cpu.lib", "numpy/_core/lib/npymath.lib"])
             for name in keep + remove:
                 path = site / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -35,6 +36,23 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual((site / name).read_bytes(), b"fixture", name)
             for name in remove:
                 self.assertFalse((site / name).exists(), name)
+
+    @unittest.skipUnless(os.name == "nt", "Windows build inputs and console wrappers")
+    def test_windows_keeps_native_runtime_but_removes_link_inputs_and_wrappers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)
+            build.site_packages(prefix).mkdir(parents=True)
+            keep = ["python.exe", "python312.dll", "DLLs/_ssl.pyd", "DLLs/libcrypto-3.dll"]
+            remove = ["Scripts/hf.exe", "Scripts/torchrun.exe", "libs/python312.lib"]
+            for name in keep + remove:
+                path = prefix / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            build.prune(prefix)
+            for name in keep:
+                self.assertEqual((prefix / name).read_bytes(), b"fixture", name)
+            for name in remove:
+                self.assertFalse((prefix / name).exists(), name)
 
     @unittest.skipIf(os.name == "nt", "macOS Python aliases; Windows uses python.exe")
     def test_python_alias_is_materialized_before_its_target_is_removed(self):
