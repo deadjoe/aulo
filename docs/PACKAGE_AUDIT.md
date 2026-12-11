@@ -24,4 +24,15 @@ The payload contains 46,423,180 bytes of `.lib` files, 1,130,496 bytes of consol
 
 The locally built macOS DMG shrank from 218,082,919 to 200,369,356 bytes (17.71 MB, 8.1%). The app's logical file total shrank from 806,070,277 to 761,100,660 bytes (44.97 MB, 5.6%). These are decimal MB and compare the downloaded 0.8.4 release against the local 0.8.5 development build; CI packaging can differ slightly. Compressed savings are measured separately from removed file sizes.
 
-Windows baseline extraction and final installer validation, plus real local generation, are in progress. This draft does not yet claim those checks passed.
+The macOS DMG itself was mounted read-only and passed the final engine audit. The bundled runtime also generated four real 48 kHz stereo FLAC files on an M1 Max:
+
+| Backend       | Ordinary song | Instrumental | Additional checks                                               |
+| ------------- | ------------- | ------------ | --------------------------------------------------------------- |
+| PyTorch / MPS | 44.919 s      | 84.959 s     | Three lyric lines aligned successfully                          |
+| GGUF / Metal  | 48.559 s      | 77.239 s     | Conversion and generation used the packaged Python and binaries |
+
+These are audio durations, not generation times or performance benchmarks. All four files decoded to finite, non-silent samples. Both instrumental requests contained exactly one `Instrumental` marker and completed the score-transfer path without fallback. The evidence establishes functioning generation and helpers after pruning, not perceptual quality or guaranteed absence of vocals.
+
+The Windows baseline was extracted and inventoried; it contains no model checkpoints, generated audio, Git workspace, or `node_modules`. The reviewed removals total 51,235,463 bytes before compression. Both platform workflows publish the final per-file inventory separately from the installer, and the Windows workflow audits the copy installed by NSIS before testing uninstall. Refer to the PR's packaging runs for final CI artifact sizes and outcomes. Windows GPU generation remains a manual test on the owner's RTX 2070 PC.
+
+Local checks: frontend tests and build; Rust tests and Clippy; bridge and packaging tests. No user-interface code changed. The installed 0.8.4 app and user library were left intact; the development engine was rebuilt in the PR worktree.
