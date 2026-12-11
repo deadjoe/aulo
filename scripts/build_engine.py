@@ -57,9 +57,9 @@ LOCKS = ROOT / "scripts" / "engine-locks"
 YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.17"
 YUE2CPP_ASSETS = {
     "darwin": ("yue2cpp-e8b39f7-macos-arm64-metal.tar.gz",
-               "7719221c8bcc7faaa041e139c204d91e88acd647a4296ec7fe24964eafb06c62"),
+               "09eb0d602a3959f14ddc3add7f0932211a542bb2815df54f7bc1c694dbc611b5"),
     "win32": ("yue2cpp-e8b39f7-windows-x64.zip",
-              "1541f4a91d5e5b7c9d856d9046527e339c615d673111de23f3fa9a62aeecce43"),
+              "1c79988bc2a03ccc8d1c170ebd1dd9a7fe6cc43e8981b61e920778f3ffe40d92"),
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")
