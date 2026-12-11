@@ -24,9 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.17"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.18"
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@yue2-v0.1.6"
-GROOVE_VERSION = "1.0.17"
+GROOVE_VERSION = "1.0.18"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
@@ -52,14 +52,14 @@ EXTRAS = ["gguf>=0.10"]
 LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
-# release. Windows always uses it; 16–23 GB Macs do too. GROOVE 1.0.17 still pins e8b39f7:
+# release. Windows always uses it; 16–23 GB Macs do too. GROOVE 1.0.18 still pins e8b39f7:
 # the same source as 1.0.10's assets, rebuilt by its release workflow.
-YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.17"
+YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.18"
 YUE2CPP_ASSETS = {
     "darwin": ("yue2cpp-e8b39f7-macos-arm64-metal.tar.gz",
-               "09eb0d602a3959f14ddc3add7f0932211a542bb2815df54f7bc1c694dbc611b5"),
+               "0d69b5d4bf17cdca241515dd8d2d47e8d26246168942d33d7db421e1991b53c8"),
     "win32": ("yue2cpp-e8b39f7-windows-x64.zip",
-              "1c79988bc2a03ccc8d1c170ebd1dd9a7fe6cc43e8981b61e920778f3ffe40d92"),
+              "168e2ac70efae523f2c33309f88c8ceabbb36d035bd99d98f694a798dc941d6a"),
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")
@@ -72,6 +72,9 @@ PRUNE_PACKAGES = ["pip", "setuptools", "wheel", "_distutils_hack",
 PRUNE_DIRS = ["tests"]
 # torch/bin is required: Torch starts torch_shm_manager from it at import.
 PRUNE_TORCH = ["include", "share"]
+# GROOVE's desktop adapter never imports its Gradio interface. Keep examples and
+# vendor/: instrumental generation uses their score helpers and package data.
+PRUNE_GROOVE = ["webui", "static"]
 
 
 def run(*args: str, env: dict | None = None) -> None:
@@ -129,15 +132,40 @@ def prune(prefix: Path) -> None:
         target = torch / name
         if target.is_dir():
             shutil.rmtree(target)
+    # protoc compiles protobuf source at development time. Keep torch/bin itself:
+    # torch_shm_manager is required even when only importing Torch on macOS.
+    for path in (torch / "bin").glob("protoc*"):
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+    for name in PRUNE_GROOVE:
+        target = site / "yue2_groove" / name
+        if target.is_dir():
+            shutil.rmtree(target)
     for path in sorted(site.rglob("*"), key=lambda p: len(p.parts)):
         if path.is_dir() and path.name in PRUNE_DIRS:
             shutil.rmtree(path, ignore_errors=True)
     # Console scripts carry the build machine's path; only the interpreter is used.
     bin_dir = prefix / "bin"
     if bin_dir.is_dir():
+        # Tauri copies resource symlinks as files. Three Python aliases otherwise
+        # become three identical 18 MB executables in the DMG. Materialize the
+        # one entry point Aulo uses before removing its versioned target/aliases.
+        python = bin_dir / "python3"
+        if python.is_symlink():
+            target = python.resolve(strict=True)
+            python.unlink()
+            shutil.copy2(target, python)
         for entry in bin_dir.iterdir():
-            if not entry.name.startswith("python") or entry.name.endswith("-config"):
+            if entry.name != "python3":
                 entry.unlink()
+    if os.name == "nt":
+        # Windows wheels ship MSVC link inputs for building native extensions.
+        # Aulo runs prebuilt DLLs/GGUF and never compiles extensions on the user's
+        # machine. Keep all DLL/PYD files and Python modules; remove link inputs
+        # and the unused console wrappers with build-machine interpreter paths.
+        shutil.rmtree(prefix / "Scripts", ignore_errors=True)
+        for path in prefix.rglob("*.lib"):
+            path.unlink()
     for pattern in ("*.a", "*.pyi", "*.h", "*.hpp", "*.cuh"):
         for path in prefix.rglob(pattern):
             path.unlink(missing_ok=True)
@@ -217,7 +245,7 @@ def describe(prefix: Path) -> dict:
         "'torch': torch.__version__, 'cuda': torch.version.cuda}))"
     )
     quiet = os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run([python, "-I", "-c", probe], capture_output=True, text=True,
+    result = subprocess.run([python, "-I", "-B", "-c", probe], capture_output=True, text=True,
                             env=quiet)
     if result.returncode != 0:
         raise SystemExit(f"the built engine does not start:\n{result.stderr}")
@@ -229,15 +257,24 @@ def describe(prefix: Path) -> dict:
         raise SystemExit("the Windows engine must use CPU-only Torch; GGUF brings its own CUDA")
     versions.pop("cuda")
     # The adapter must import without the web UI being installed.
-    subprocess.run([python, "-I", "-c", "from yue2_groove import adapter, gguf_engine;"
+    subprocess.run([python, "-I", "-B", "-c", "from yue2_groove import adapter, gguf_engine, lyric_timing;"
                     "adapter._require()"], check=True, env=quiet)
     # Instrumentals need GROOVE's vendored score helpers (package data): move the vocal
     # line of GROOVE's own example score, as an instrumental song does.
-    subprocess.run([python, "-I", "-c", "import pathlib, yue2_groove;"
+    subprocess.run([python, "-I", "-B", "-c", "import pathlib, yue2_groove;"
                     "from yue2_groove import instrumental;"
                     "score = pathlib.Path(yue2_groove.__file__).with_name('examples');"
                     "moved, record = instrumental.convert((score / 'melody.abc').read_text());"
-                    "assert record['vocal_notes_after'] == 0 and record['vocal_notes_before'] > 0"],
+                    "assert record['vocal_notes_after'] == 0 and record['vocal_notes_before'] > 0;"
+                    "style = instrumental.instrumental_style('Instrumental, warm piano, instrumental.');"
+                    "assert style.lower().count('instrumental') == 1, style"],
+                   check=True, env=quiet)
+    # Aulo and Python workers must be able to relaunch the retained interpreter
+    # after packaging; a probe alone would not catch a broken executable alias.
+    subprocess.run([python, "-I", "-B", "-c",
+                    "import subprocess, sys; subprocess.run([sys.executable, '-I', '-B', '-c', "
+                    "'import torch, numpy, soundfile, safetensors; "
+                    "assert (torch.ones(2) + 1).tolist() == [2, 2]'], check=True)"],
                    check=True, env=quiet)
     return {"schemaVersion": 1, "platform": f"{sys.platform}-{platform.machine().lower()}",
             "python": PYTHON, **versions}

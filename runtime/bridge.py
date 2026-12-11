@@ -23,7 +23,7 @@ import threading
 import traceback
 
 PROTOCOL_VERSION = 4
-GROOVE_VERSION = "1.0.17"
+GROOVE_VERSION = "1.0.18"
 YUE_VERSION = "0.1.6"
 # One generate line at its longest (every lyric character escaped to six bytes, long
 # folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).

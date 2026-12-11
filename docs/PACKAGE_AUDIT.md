@@ -1,0 +1,38 @@
+# Desktop package audit — 2026-12-12
+
+## Scope
+
+The baseline is Aulo 0.8.4, commit `b7c385c`, including the macOS DMG and the Windows NSIS installer built from the release tag. This audit concerns distributed files, not user models or library data. The update pins GROOVE 1.0.18 while keeping YuE2 0.1.6, yue2.cpp source `e8b39f7`, the dependency locks, and all model download URLs and hashes unchanged. GGUF release archives are rebuilt upstream, so the 1.0.18 archives have newly verified hashes.
+
+## Conservative removals
+
+- macOS Python aliases: the DMG contains three byte-identical 18,073,984-byte executables (`python`, `python3`, `python3.12`), because bundle resource copying dereferences links. Keep a real `python3`, Aulo's existing entry point; remove the two aliases before bundling. Keep `libpython` and standard-library runtime support.
+- Torch protobuf compiler: `protoc` and its versioned alias total 7,959,040 bytes on macOS. They compile protobuf source and are not used by Aulo's inference path. Keep `torch_shm_manager`, Torch's shared libraries, and all Python modules.
+- GROOVE's Gradio interface and static assets: Aulo calls the adapter directly and does not import Gradio. Remove only `yue2_groove/webui` and `yue2_groove/static` (863,268 bytes in the macOS baseline). Keep examples and vendored helpers needed by instrumental generation, lyric timing, and the package license notices.
+
+Large inference libraries are not removed based on size alone. In particular, Windows CUDA DLLs required by yue2.cpp, macOS Metal libraries and their loader names, Torch's runtime, and transitive Python dependencies remain. Models, original user songs, and the installed application are not modified by the audit.
+
+## Windows baseline
+
+The 0.8.4 NSIS installer is 691,702,199 bytes; its extracted payload is 1,693,229,862 bytes (including installer support files). The largest files are `cublasLt64_12.dll` (674.67 MB), `ggml-cuda.dll` (121.21 MB), and `cublas64_12.dll` (113.72 MB). These are inference libraries and remain. The Vulkan plugin and CPU backend variants also remain rather than changing backend discovery in this maintenance update.
+
+The payload contains 46,423,180 bytes of `.lib` files, 1,130,496 bytes of console wrappers under Python's `Scripts`, and a 2,809,856-byte `protoc.exe`. `.lib` files are MSVC linker inputs, not dynamically loaded DLLs; Aulo's Windows path uses prebuilt GGUF binaries and never compiles Torch extensions. Remove these link inputs and wrappers, but retain every DLL/PYD and all runtime modules. The final installed Windows runtime must pass the same checks after removal.
+
+## Verification
+
+`runtime/tests/test_engine_packaging.py` exercises preservation of runtime helpers and score data, as well as materializing Python before deleting the alias target. Both packaging workflows audit their final bundle or installed copy with `scripts/check_engine.py`, including isolated imports, a Python child process, instrumental score conversion and style deduplication, runtime metadata and the private bridge probe. Their separate JSON artifacts record every engine file and its size. CPU-only CI probes do not establish Windows GPU generation; that remains a manual test.
+
+The locally built macOS DMG shrank from 218,082,919 to 200,369,356 bytes (17.71 MB, 8.1%). The app's logical file total shrank from 806,070,277 to 761,100,660 bytes (44.97 MB, 5.6%). These are decimal MB and compare the downloaded 0.8.4 release against the local 0.8.5 development build; CI packaging can differ slightly. Compressed savings are measured separately from removed file sizes.
+
+The macOS DMG itself was mounted read-only and passed the final engine audit. The bundled runtime also generated four real 48 kHz stereo FLAC files on an M1 Max:
+
+| Backend       | Ordinary song | Instrumental | Additional checks                                               |
+| ------------- | ------------- | ------------ | --------------------------------------------------------------- |
+| PyTorch / MPS | 44.919 s      | 84.959 s     | Three lyric lines aligned successfully                          |
+| GGUF / Metal  | 48.559 s      | 77.239 s     | Conversion and generation used the packaged Python and binaries |
+
+These are audio durations, not generation times or performance benchmarks. All four files decoded to finite, non-silent samples. Both instrumental requests contained exactly one `Instrumental` marker and completed the score-transfer path without fallback. The evidence establishes functioning generation and helpers after pruning, not perceptual quality or guaranteed absence of vocals.
+
+The Windows baseline was extracted and inventoried; it contains no model checkpoints, generated audio, Git workspace, or `node_modules`. The reviewed removals total 51,235,463 bytes before compression. Both platform workflows publish the final per-file inventory separately from the installer, and the Windows workflow audits the copy installed by NSIS before testing uninstall. Refer to the PR's packaging runs for final CI artifact sizes and outcomes. Windows GPU generation remains a manual test on the owner's RTX 2070 PC.
+
+Local checks: frontend tests and build; Rust tests and Clippy; bridge and packaging tests. No user-interface code changed. The installed 0.8.4 app and user library were left intact; the development engine was rebuilt in the PR worktree.
