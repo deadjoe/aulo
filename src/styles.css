@@ -1713,6 +1713,8 @@ input[type="range"]:disabled {
 
 /* Download */
 .modal:has(.download-dialog) {
+  max-height: 94vh;
+  overflow-y: auto;
   width: min(420px, 92vw);
   padding: 28px 24px 24px;
   background: #1d201c;
@@ -1815,6 +1817,19 @@ input[type="range"]:disabled {
 .video-shapes small {
   font-size: 12px;
   color: var(--muted);
+}
+.lyrics-choice {
+  display: grid;
+  gap: 12px;
+  text-align: center;
+}
+.lyrics-choice .text-button {
+  justify-self: center;
+}
+.lyrics-choice p {
+  margin: 0;
+  color: var(--soft);
+  line-height: 1.45;
 }
 .video-progress {
   display: flex;

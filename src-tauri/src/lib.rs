@@ -309,7 +309,7 @@ fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
     if QUIT_CONFIRMED.load(Ordering::SeqCst) {
         return false;
     }
-    let (title, message, stay) = if app.state::<songs::SongService>().making_songs() {
+    let (title, message, stay) = if app.state::<songs::SongService>().generating() {
         (
             "Quit while a song is being made?",
             "If you quit now, the song being made stops and is lost.",

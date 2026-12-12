@@ -11,6 +11,11 @@ import type { Song } from "../lib/songs";
 vi.stubGlobal("VideoEncoder", function VideoEncoder() {});
 
 const makeVideo = vi.fn();
+const songLyrics = vi.hoisted(() => vi.fn());
+vi.mock("../lib/covers/lyrics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/covers/lyrics")>()),
+  songLyrics,
+}));
 vi.mock("../lib/covers/video", async (importOriginal) => ({
   ...(await importOriginal<typeof video>()),
   makeVideo: (...args: unknown[]) => makeVideo(...args),
@@ -29,6 +34,7 @@ beforeAll(async () => {
 });
 afterEach(() => {
   cleanup();
+  songLyrics.mockReset();
   makeVideo.mockReset();
   localStorage.clear();
 });
@@ -133,7 +139,7 @@ describe("Download › Video", () => {
     );
     stage("lyrics");
     expect(
-      await screen.findByText("Lining up the lyrics with the singing…"),
+      await screen.findByText("Checking for synced lyrics…"),
     ).toBeVisible();
     stage("video");
     expect(await screen.findByText(/Making your video… 0%/)).toBeVisible();
@@ -146,5 +152,65 @@ describe("Download › Video", () => {
     expect(makeVideo).toHaveBeenCalledWith(
       expect.objectContaining({ lyrics: null }),
     );
+  });
+});
+
+describe("a video while another song is being made", () => {
+  async function busy() {
+    const user = userEvent.setup();
+    const props = open(false, "focus");
+    songLyrics.mockResolvedValueOnce(null);
+    const draw = vi.fn();
+    makeVideo.mockImplementation(async ({ lyrics, onStage }) => {
+      onStage("lyrics");
+      const lines = await lyrics.load("export-id");
+      draw(lines);
+      return "Downloads";
+    });
+    await user.click(screen.getByRole("radio", { name: /Video/ }));
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    await screen.findByText("Wait for lyrics");
+    return { user, draw, ...props };
+  }
+  it("exports immediately without queuing lyrics or changing preferences", async () => {
+    const { user, draw, onDone } = await busy();
+    await user.click(screen.getByText("Download without lyrics"));
+    expect(songLyrics).toHaveBeenCalledOnce();
+    expect(songLyrics).toHaveBeenCalledWith(
+      "s1",
+      "export-id",
+      false,
+      expect.any(Function),
+    );
+    expect(draw).toHaveBeenCalledWith([]);
+    expect(onDone).toHaveBeenCalledWith("Downloads");
+  });
+  it("waits only by choice and distinguishes queueing from alignment", async () => {
+    const { user, draw } = await busy();
+    let start!: () => void;
+    let done!: (lines: unknown[]) => void;
+    songLyrics.mockImplementationOnce((_id, _job, wait, onStart) => {
+      expect(wait).toBe(true);
+      start = onStart;
+      return new Promise((resolve) => {
+        done = resolve;
+      });
+    });
+    await user.click(screen.getByText("Wait for lyrics"));
+    expect(await screen.findByText(/Waiting for the other song/)).toBeVisible();
+    start();
+    expect(await screen.findByText(/Lining up the lyrics/)).toBeVisible();
+    const lines = [{ text: "Moon", start: 1, end: 2 }];
+    done(lines);
+    await vi.waitFor(() => expect(draw).toHaveBeenCalledWith(lines));
+  });
+  it("can dismiss the choice without sending a second request", async () => {
+    const { user, draw } = await busy();
+    await user.click(screen.getByText("Cancel"));
+    expect(
+      await screen.findByRole("button", { name: "Download" }),
+    ).toBeEnabled();
+    expect(songLyrics).toHaveBeenCalledOnce();
+    expect(draw).not.toHaveBeenCalled();
   });
 });

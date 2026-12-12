@@ -30,6 +30,7 @@ const SIZES: [(u16, u16); 3] = [(1080, 1080), (1080, 1920), (1920, 1080)];
 const MAX_FRAMES: usize = (FPS as usize) * 60 * 15;
 
 struct Job {
+    song: String,
     destination: PathBuf,
     title: String,
     cover: Option<Vec<u8>>,
@@ -206,6 +207,7 @@ pub async fn start_video(
     jobs.0.held().insert(
         job.clone(),
         Job {
+            song: id,
             destination,
             title: name,
             cover,
@@ -350,10 +352,32 @@ pub async fn finish_video(
     Ok(folder)
 }
 
+impl VideoJobs {
+    // Hold the job lock until the waiter is registered so cancellation cannot
+    // race a late IPC request into leaving work behind.
+    pub(crate) fn while_active<T>(
+        &self,
+        job: &str,
+        song: &str,
+        register: impl FnOnce() -> T,
+    ) -> Result<T, String> {
+        let jobs = self.0.held();
+        if jobs.get(job).is_none_or(|v| v.song != song) {
+            return Err("This video was cancelled.".into());
+        }
+        Ok(register())
+    }
+}
+
 /// Stop making a video and throw away what was made.
 #[tauri::command]
-pub fn cancel_video(jobs: tauri::State<'_, VideoJobs>, job: String) {
+pub fn cancel_video(
+    service: tauri::State<'_, SongService>,
+    jobs: tauri::State<'_, VideoJobs>,
+    job: String,
+) {
     jobs.0.held().remove(&job);
+    service.stop_waiting(&job);
 }
 
 #[cfg(test)]

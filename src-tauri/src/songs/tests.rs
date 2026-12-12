@@ -881,3 +881,73 @@ fn failed_index_save_does_not_resurrect_removed_songs() {
     assert!(state.works.is_empty());
     assert!(state.collections.playlists[0].song_ids.is_empty());
 }
+
+fn timing_channel() -> tauri::ipc::Channel<bool> {
+    tauri::ipc::Channel::new(|_| Ok(()))
+}
+
+#[test]
+fn busy_export_does_not_queue_without_consent_and_cancel_only_removes_its_waiter() {
+    let service = SongService::default();
+    let mut s = service.0 .0.held();
+    s.current = Some("new".into());
+    assert!(s
+        .request_timing(ID, "skip", false, timing_channel())
+        .is_none());
+    assert!(s.lyrics.is_empty());
+    let first = s
+        .request_timing(ID, "first", true, timing_channel())
+        .unwrap();
+    let second = s
+        .request_timing(ID, "second", true, timing_channel())
+        .unwrap();
+    drop(s);
+    service.stop_waiting("first");
+    assert!(first.recv_timeout(Duration::from_millis(100)).is_err());
+    let mut s = service.0 .0.held();
+    assert_eq!(s.current.as_deref(), Some("new"));
+    assert!(s.cancel_id.is_none());
+    s.current = None;
+    s.queue.push_back("another".into());
+    let Some(Job::Lyrics(job)) = s.claim() else {
+        panic!("expected export")
+    };
+    s.finish_timing(job, Ok(()));
+    assert_eq!(second.try_recv(), Ok(Ok(())));
+    assert!(matches!(s.claim(), Some(Job::Song(_))));
+}
+
+#[test]
+fn background_timing_yields_to_creation_and_serves_a_joining_export() {
+    let mut s = State::default();
+    s.works.push(work(ID, SongState::Completed));
+    s.prepare_lyrics(ID.into());
+    s.queue.push_back("next".into());
+    assert!(matches!(s.claim(), Some(Job::Song(_))));
+    s.current = None;
+    let Some(Job::Lyrics(job)) = s.claim() else {
+        panic!("expected background timing")
+    };
+    let answer = s
+        .request_timing(ID, "export", false, timing_channel())
+        .unwrap();
+    s.finish_timing(job, Err("lyrics_failed"));
+    assert_eq!(answer.try_recv(), Ok(Err("lyrics_failed")));
+    assert_eq!(s.works[0].state, SongState::Completed);
+    assert!(s.claim().is_none());
+}
+
+#[test]
+fn prefetch_only_runs_for_completed_vocals_still_in_the_library() {
+    let mut s = State::default();
+    s.works.push(work(ID, SongState::Failed));
+    s.prepare_lyrics(ID.into());
+    s.works[0].state = SongState::Completed;
+    s.works[0].request.instrumental = true;
+    s.prepare_lyrics(ID.into());
+    assert!(s.prefetch.is_empty());
+    s.works[0].request.instrumental = false;
+    s.prepare_lyrics(ID.into());
+    s.works[0].trashed_ms = Some(42);
+    assert!(s.claim().is_none());
+}

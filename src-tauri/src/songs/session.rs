@@ -56,11 +56,12 @@ impl SongService {
             };
             let id = match job {
                 Job::Song(id) => id,
-                Job::Lyrics(id, reply) => {
-                    let result = self.run_lyrics(&app, &id, &mut engine);
-                    self.0 .0.held().timing = None;
-                    // The one waiting may have gone (the video was cancelled).
-                    let _ = reply.send(result);
+                Job::Lyrics(task) => {
+                    if let Some(started) = &task.started {
+                        let _ = started.send(true);
+                    }
+                    let result = self.run_lyrics(&app, &task.id, &mut engine);
+                    self.0 .0.held().finish_timing(task, result);
                     continue;
                 }
             };
@@ -71,6 +72,12 @@ impl SongService {
                 state.cancel_id.take().is_some_and(|c| c == id)
             };
             self.update(&app, &id, true, |work| finish(work, &result, cancelled));
+            if result.is_ok() && crate::lyrics::available() {
+                let mut state = self.0 .0.held();
+                if crate::settings::current(&app).video_lyrics {
+                    state.prepare_lyrics(id);
+                }
+            }
         }
     }
 
@@ -128,6 +135,12 @@ impl SongService {
     ) -> Result<(), &'static str> {
         let base = crate::data_dir(app).map_err(|_| "unknown")?;
         let root = base.join("library");
+        if crate::lyrics::saved(&root.join(id)).is_some() {
+            return Ok(());
+        }
+        if !self.0 .0.held().can_time(id) {
+            return Err("lyrics_failed");
+        }
         let model_root = models::verified_root(app, &app.state::<models::ModelManager>())
             .ok_or("models_unverified")?;
         let _awake = KeepAwake::start();
@@ -166,17 +179,26 @@ impl SongService {
         }
     }
 
-    /// Queue a finished song's lyrics for timing; the answer arrives on the receiver.
-    pub fn time_lyrics(
+    pub(crate) fn time_lyrics(
         &self,
         app: &tauri::AppHandle,
         id: &str,
-    ) -> mpsc::Receiver<Result<(), &'static str>> {
-        let (reply, answer) = mpsc::channel();
-        self.0 .0.held().lyrics.push_back((id.to_string(), reply));
+        job: &str,
+        wait: bool,
+        started: tauri::ipc::Channel<bool>,
+    ) -> Option<mpsc::Receiver<Result<(), &'static str>>> {
+        let answer = self.0 .0.held().request_timing(id, job, wait, started)?;
         self.ensure_worker(app);
         self.0 .1.notify_all();
-        answer
+        Some(answer)
+    }
+
+    pub(crate) fn stop_waiting(&self, job: &str) {
+        self.0
+             .0
+            .held()
+            .lyrics
+            .retain(|task| task.export.as_ref().is_none_or(|(key, _)| key != job));
     }
 
     fn run_one(

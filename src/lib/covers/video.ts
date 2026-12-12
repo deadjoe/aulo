@@ -251,7 +251,10 @@ export async function makeVideo({
   transport: VideoTransport;
   /** The song's timed lyrics, fetched once the save window has been answered, and how
    * they look. Without it the video has no lyrics. */
-  lyrics?: { load: () => Promise<LyricLine[]>; style: LyricsStyle } | null;
+  lyrics?: {
+    load: (job: string) => Promise<LyricLine[]>;
+    style: LyricsStyle;
+  } | null;
   /** "lyrics" while the lyrics are being lined up, then "video". */
   onStage?: (stage: "lyrics" | "video") => void;
   onProgress?: (share: number) => void;
@@ -274,7 +277,17 @@ export async function makeVideo({
   if (lyrics) {
     onStage?.("lyrics");
     try {
-      lines = await lyrics.load();
+      if (signal?.aborted) throw new VideoCancelled();
+      let abort: (() => void) | undefined;
+      try {
+        const cancelled = new Promise<never>((_, reject) => {
+          abort = () => reject(new VideoCancelled());
+          signal?.addEventListener("abort", abort, { once: true });
+        });
+        lines = await Promise.race([lyrics.load(job), cancelled]);
+      } finally {
+        if (abort) signal?.removeEventListener("abort", abort);
+      }
       if (signal?.aborted) throw new VideoCancelled();
     } catch (e) {
       await transport.cancel(job).catch(() => undefined);
