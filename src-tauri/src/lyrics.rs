@@ -85,7 +85,7 @@ pub fn available() -> bool {
     crate::plan::current().is_ok_and(|plan| plan.engine == crate::plan::Engine::Torch)
 }
 
-fn saved(folder: &Path) -> Option<Vec<LyricLine>> {
+pub(crate) fn saved(folder: &Path) -> Option<Vec<LyricLine>> {
     shown_lines(&fs::read(folder.join(FILE)).ok()?)
 }
 
@@ -104,7 +104,10 @@ pub async fn song_lyrics(
     app: tauri::AppHandle,
     service: tauri::State<'_, SongService>,
     id: String,
-) -> Result<Vec<LyricLine>, String> {
+    job: String,
+    wait: bool,
+    started: tauri::ipc::Channel<bool>,
+) -> Result<Option<Vec<LyricLine>>, String> {
     let audio = crate::songs::finished_audio(&app, &service, &id)?;
     let folder = audio
         .parent()
@@ -117,27 +120,38 @@ pub async fn song_lyrics(
         .map(|w| w.request)
         .ok_or("This song has no audio yet.")?;
     if !has_words(&request) {
-        return Ok(Vec::new());
+        return Ok(Some(Vec::new()));
     }
     let service = service.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(lines) = saved(&folder) {
-            return Ok(lines);
+            return Ok(Some(lines));
         }
         if !available() {
             return Err("Lyrics in videos aren’t available on this computer yet.".to_string());
         }
-        let answer = service.time_lyrics(&app, &id);
+        use tauri::Manager;
+        let jobs = app.state::<crate::video::VideoJobs>();
+        let answer = jobs.while_active(&job, &id, || {
+            service.time_lyrics(&app, &id, &job, wait, started)
+        })?;
+        let Some(answer) = answer else {
+            // Nothing was queued. Let the person choose whether to wait.
+            return Ok(None);
+        };
         let failed = || {
             "Aulo couldn’t line up this song’s lyrics. Try again, or turn off lyrics in videos in Settings."
                 .to_string()
         };
         match answer.recv_timeout(ANSWER_WITHIN) {
-            Ok(Ok(())) => saved(&folder).ok_or_else(failed),
+            Ok(Ok(())) => saved(&folder).map(Some).ok_or_else(failed),
             Ok(Err("models_unverified")) => {
                 Err("Aulo needs to check its music model first. Open Create to see why.".into())
             }
-            _ => Err(failed()),
+            _ => {
+                service.stop_waiting(&job);
+                Err(failed())
+            }
         }
     })
     .await

@@ -232,6 +232,25 @@ describe("song videos", () => {
     expect(t.send).not.toHaveBeenCalled();
   });
 
+  it("cancels a pending lyrics wait without waiting for the engine", async () => {
+    const t = transport(10);
+    const stop = new AbortController();
+    const load = vi.fn(() => new Promise<never>(() => {}));
+    const made = makeVideo({
+      recipe,
+      shape: "square",
+      title: null,
+      transport: t,
+      lyrics: { load, style: "focus" },
+      signal: stop.signal,
+    });
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith("job"));
+    stop.abort();
+    await expect(made).rejects.toBeInstanceOf(VideoCancelled);
+    expect(t.cancel).toHaveBeenCalledWith("job");
+    expect(t.send).not.toHaveBeenCalled();
+  });
+
   it("does nothing more when the save window is cancelled", async () => {
     const t = transport(10, false);
     expect(

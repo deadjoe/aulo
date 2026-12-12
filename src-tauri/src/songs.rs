@@ -423,7 +423,7 @@ pub fn finish(work: &mut Work, result: &Result<(), &'static str>, cancelled: boo
 /// What the engine loop does next.
 enum Job {
     Song(String),
-    Lyrics(String, mpsc::Sender<Result<(), &'static str>>),
+    Lyrics(Timing),
 }
 
 #[derive(Default)]
@@ -433,9 +433,9 @@ struct State {
     collections: Collections,
     collection_error: Option<String>,
     queue: VecDeque<String>,
-    /// Finished songs whose lyrics wait to be timed for a video, each with the one waiting
-    /// for the answer. They go before songs in the queue: they take seconds, not minutes.
-    lyrics: VecDeque<(String, mpsc::Sender<Result<(), &'static str>>)>,
+    lyrics: VecDeque<Timing>,
+    /// Opportunistic timing runs only when the user has no work queued.
+    prefetch: VecDeque<String>,
     /// The song whose lyrics the engine is timing now.
     timing: Option<String>,
     /// The work the engine is making now.
@@ -452,6 +452,7 @@ struct State {
 }
 
 mod scheduling;
+use scheduling::Timing;
 #[derive(Clone, Default)]
 pub struct SongService(Arc<(Mutex<State>, Condvar)>);
 
@@ -583,12 +584,20 @@ impl SongService {
     /// Apply Settings choices that affect the running service.
     pub fn apply_settings(&self, settings: &crate::settings::Settings) {
         let mut state = self.0 .0.held();
+        if !settings.video_lyrics {
+            state.prefetch.clear();
+        }
         state.keep_loaded = settings.keep_ready == crate::settings::KeepReady::Faster;
         drop(state);
         self.0 .1.notify_all();
     }
 
     /// A song is being made or waits its turn.
+    pub fn generating(&self) -> bool {
+        let state = self.0 .0.held();
+        state.current.is_some() || !state.queue.is_empty()
+    }
+
     pub fn making_songs(&self) -> bool {
         self.engine_state().busy
     }
@@ -795,6 +804,7 @@ impl SongService {
             if state.child.is_none() {
                 return Ok(());
             }
+            state.prefetch.clear();
             state.release = true;
         }
         self.0 .1.notify_all();

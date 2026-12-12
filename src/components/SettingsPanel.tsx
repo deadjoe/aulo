@@ -225,7 +225,7 @@ function CreatingSection({
         detail={
           lyricsHere === false
             ? "Not available on this computer yet."
-            : "Shows the lyrics in song videos, in time with the singing. Aulo lines them up the first time you make a video of a song, which takes a moment."
+            : "Shows the lyrics in song videos, in time with the singing. Aulo prepares lyrics for new songs in the background. Older songs may need a moment on first export."
         }
       >
         <button

@@ -94,8 +94,11 @@ export default function DownloadDialog({
   const [saving, setSaving] = useState(false);
   /** 0..1 while a video is being made. */
   const [progress, setProgress] = useState<number | null>(null);
-  /** True while the lyrics are being lined up with the singing, before the frames. */
-  const [timing, setTiming] = useState(false);
+  /** The step before drawing video frames. */
+  const [timing, setTiming] = useState<
+    "checking" | "choice" | "waiting" | "aligning" | null
+  >(null);
+  const choose = useRef<((wait: boolean) => void) | null>(null);
   const [error, setError] = useState("");
   const stop = useRef<AbortController | null>(null);
   const title = displayTitle(song.request);
@@ -107,17 +110,40 @@ export default function DownloadDialog({
     if (!recipe) throw new Error("This song has no cover yet.");
     const controller = new AbortController();
     stop.current = controller;
+    const load = async (job: string) => {
+      const onStart = () => {
+        if (stop.current === controller && !controller.signal.aborted)
+          setTiming((stage) => (stage ? "aligning" : null));
+      };
+      const cached = await songLyrics(song.id, job, false, onStart);
+      if (controller.signal.aborted) throw new VideoCancelled();
+      if (cached !== null) return cached;
+      setTiming("choice");
+      const wait = await new Promise<boolean>((resolve, reject) => {
+        const abort = () => reject(new VideoCancelled());
+        controller.signal.addEventListener("abort", abort, { once: true });
+        choose.current = (value) => {
+          controller.signal.removeEventListener("abort", abort);
+          choose.current = null;
+          resolve(value);
+        };
+      });
+      if (!wait) return [];
+      setTiming("waiting");
+      const lines = await songLyrics(song.id, job, true, onStart);
+      if (lines === null)
+        throw new Error("Lyrics aren’t ready yet. Try again in a moment.");
+      return lines;
+    };
     try {
       return await makeVideo({
         recipe,
         shape,
         title: covers.titles ? title : null,
         transport: tauriTransport(song.id, title),
-        lyrics: covers.lyrics
-          ? { load: () => songLyrics(song.id), style: covers.lyrics }
-          : null,
+        lyrics: covers.lyrics ? { load, style: covers.lyrics } : null,
         onStage: (stage) => {
-          setTiming(stage === "lyrics");
+          setTiming(stage === "lyrics" ? "checking" : null);
           setProgress(0);
         },
         onProgress: setProgress,
@@ -126,7 +152,8 @@ export default function DownloadDialog({
     } finally {
       stop.current = null;
       setProgress(null);
-      setTiming(false);
+      choose.current = null;
+      setTiming(null);
     }
   }
 
@@ -190,53 +217,82 @@ export default function DownloadDialog({
           Download
           <span>“{title}”</span>
         </h2>
-        <div className="format-list" role="radiogroup" aria-label="Format">
-          {FORMATS.map((f) => (
-            <button
-              key={f.id}
-              role="radio"
-              aria-checked={format === f.id}
-              className={format === f.id ? "selected" : ""}
-              disabled={saving}
-              onClick={() => setFormat(f.id)}
-            >
-              <span>
-                <strong>{f.label}</strong>
-                <small>{f.note}</small>
-              </span>
-              {format === f.id && <Check size={18} />}
-            </button>
-          ))}
-        </div>
-        {format === "video" && (
-          <div className="video-shapes">
-            <div
-              className="segmented"
-              role="radiogroup"
-              aria-label="Video shape"
-            >
-              {VIDEO_SHAPES.map((s) => (
+        {progress === null && (
+          <>
+            <div className="format-list" role="radiogroup" aria-label="Format">
+              {FORMATS.map((f) => (
                 <button
-                  key={s.id}
+                  key={f.id}
                   role="radio"
-                  aria-checked={shape === s.id}
-                  className={shape === s.id ? "selected" : ""}
+                  aria-checked={format === f.id}
+                  className={format === f.id ? "selected" : ""}
                   disabled={saving}
-                  onClick={() => setShape(s.id)}
+                  onClick={() => setFormat(f.id)}
                 >
-                  {s.label}
+                  <span>
+                    <strong>{f.label}</strong>
+                    <small>{f.note}</small>
+                  </span>
+                  {format === f.id && <Check size={18} />}
                 </button>
               ))}
             </div>
-            <small>{VIDEO_SHAPES.find((s) => s.id === shape)?.note}</small>
-          </div>
+            {format === "video" && (
+              <div className="video-shapes">
+                <div
+                  className="segmented"
+                  role="radiogroup"
+                  aria-label="Video shape"
+                >
+                  {VIDEO_SHAPES.map((s) => (
+                    <button
+                      key={s.id}
+                      role="radio"
+                      aria-checked={shape === s.id}
+                      className={shape === s.id ? "selected" : ""}
+                      disabled={saving}
+                      onClick={() => setShape(s.id)}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <small>{VIDEO_SHAPES.find((s) => s.id === shape)?.note}</small>
+              </div>
+            )}
+          </>
         )}
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
-        {progress !== null ? (
+        {timing === "choice" ? (
+          <div className="lyrics-choice">
+            <p role="status">
+              Aulo is working on another song. Download now without lyrics, or
+              wait for synced lyrics.
+            </p>
+            <button
+              className="download-button"
+              onClick={() => choose.current?.(false)}
+            >
+              Download without lyrics
+            </button>
+            <button
+              className="text-button"
+              onClick={() => choose.current?.(true)}
+            >
+              Wait for lyrics
+            </button>
+            <button
+              className="text-button"
+              onClick={() => stop.current?.abort()}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : progress !== null ? (
           <div className="video-progress">
             <div
               className="video-progress-bar"
@@ -252,9 +308,13 @@ export default function DownloadDialog({
               />
             </div>
             <p>
-              {timing
-                ? "Lining up the lyrics with the singing…"
-                : `Making your video… ${Math.round(progress * 100)}%`}
+              {timing === "waiting"
+                ? "Waiting for the other song to finish…"
+                : timing === "checking"
+                  ? "Checking for synced lyrics…"
+                  : timing === "aligning"
+                    ? "Lining up the lyrics with the singing…"
+                    : `Making your video… ${Math.round(progress * 100)}%`}
               <button
                 className="text-button"
                 onClick={() => stop.current?.abort()}

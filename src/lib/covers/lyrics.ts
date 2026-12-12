@@ -6,7 +6,7 @@
  * Sweep, Roll and Caption. All use Aulo's UI face, white with a soft shadow, and stay
  * clear of the title, "Made with Aulo" and the progress line.
  */
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type { LyricsStyle } from "../settings";
 
 export interface LyricLine {
@@ -48,9 +48,19 @@ const LONG_GAP = 3;
 /** The next line shows below this long before it is sung (Focus and Sweep). */
 const NEXT_AHEAD = 2.5;
 
-/** The timed lines of a finished song; timing them takes a moment the first time. */
-export const songLyrics = (id: string) =>
-  invoke<LyricLine[]>("song_lyrics", { id });
+/** Null means the engine is occupied and no work has been queued. */
+export const songLyrics = (
+  id: string,
+  job: string,
+  wait: boolean,
+  onStart: () => void,
+) =>
+  invoke<LyricLine[] | null>("song_lyrics", {
+    id,
+    job,
+    wait,
+    started: new Channel<boolean>(onStart),
+  });
 /** Whether this computer's engine can time lyrics. */
 export const videoLyricsAvailable = () =>
   invoke<boolean>("video_lyrics_available");
