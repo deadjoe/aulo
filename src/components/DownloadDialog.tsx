@@ -92,8 +92,8 @@ export default function DownloadDialog({
   const [format, setFormat] = useState<Choice>(rememberedFormat);
   const [shape, setShape] = useState<VideoShape>(rememberedShape);
   const [saving, setSaving] = useState(false);
-  /** 0..1 while a video is being made. */
-  const [progress, setProgress] = useState<number | null>(null);
+  /** 0..1 while drawing frames, then the native writer takes over. */
+  const [progress, setProgress] = useState<number | "saving" | null>(null);
   /** The step before drawing video frames. */
   const [timing, setTiming] = useState<
     "checking" | "choice" | "waiting" | "aligning" | null
@@ -144,7 +144,7 @@ export default function DownloadDialog({
         lyrics: covers.lyrics ? { load, style: covers.lyrics } : null,
         onStage: (stage) => {
           setTiming(stage === "lyrics" ? "checking" : null);
-          setProgress(stage === "saving" ? null : 0);
+          setProgress(stage === "saving" ? "saving" : 0);
         },
         onProgress: setProgress,
         signal: controller.signal,
@@ -203,12 +203,14 @@ export default function DownloadDialog({
   }
 
   return (
-    <Dialog onClose={saving && progress === null ? () => {} : onClose}>
+    <Dialog
+      onClose={saving && typeof progress !== "number" ? () => {} : onClose}
+    >
       <div className="download-dialog">
         <button
           className="round-button dialog-close"
           aria-label="Close"
-          disabled={saving && progress === null}
+          disabled={saving && typeof progress !== "number"}
           onClick={onClose}
         >
           <X size={18} />
@@ -292,7 +294,7 @@ export default function DownloadDialog({
               Cancel
             </button>
           </div>
-        ) : progress !== null ? (
+        ) : typeof progress === "number" ? (
           <div className="video-progress">
             <div
               className="video-progress-bar"

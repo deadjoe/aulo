@@ -145,6 +145,8 @@ describe("Download › Video", () => {
     expect(await screen.findByText(/Making your video… 0%/)).toBeVisible();
     stage("saving");
     expect(await screen.findByText("Saving…")).toBeDisabled();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
     expect(screen.queryByText("Cancel")).not.toBeInTheDocument();
     cleanup();
     makeVideo.mockReset();
