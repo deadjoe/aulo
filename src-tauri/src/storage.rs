@@ -166,8 +166,19 @@ pub fn save<T: Serialize + DeserializeOwned + Default>(
     data: &T,
     kind: Kind,
 ) -> Result<(), String> {
-    // A file that went bad since Aulo read it is set aside, never overwritten.
-    read::<T>(path, kind)?;
+    save_checked::<T, T>(path, data, kind)
+}
+
+/// Save `data`, first checking the file as `R` reads it (settings read each choice
+/// on its own, so a choice from another version doesn't count as damage).
+pub fn save_checked<R: DeserializeOwned + Default, T: Serialize>(
+    path: &Path,
+    data: &T,
+    kind: Kind,
+) -> Result<(), String> {
+    // A file that went bad since Aulo read it is set aside, never overwritten; one
+    // that can't be read at all is left alone and nothing is written.
+    read::<R>(path, kind)?;
     let write = || -> std::io::Result<()> {
         let dir = path.parent().expect("app data file has a parent");
         fs::create_dir_all(dir)?;

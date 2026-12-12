@@ -672,8 +672,16 @@ export default function SettingsPanel({
     setSettings(next);
     if (!desktopModelsAvailable()) return;
     updateSettings(next).then(onSettingsChanged, (e: unknown) => {
-      setSettings(previous);
       warn(problem(e, "Your settings couldn’t be saved."));
+      // Show what is really saved now: if the file could only just be read
+      // again, that is the person's own settings rather than the defaults.
+      getSettings().then(
+        (saved) => {
+          setSettings(saved);
+          onSettingsChanged(saved);
+        },
+        () => setSettings(previous),
+      );
     });
   };
   const title = SECTIONS.find(([id]) => id === section)![1];

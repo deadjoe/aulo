@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPanel from "./SettingsPanel";
@@ -121,6 +127,34 @@ describe("Settings › Creating", () => {
     ).toHaveAttribute("aria-checked", "true");
     expect(props.warn).toHaveBeenCalledWith(
       "Aulo couldn’t save your settings.",
+    );
+  });
+
+  it("shows the real saved settings when they could only just be read again", async () => {
+    const user = userEvent.setup();
+    const props = open();
+    const toggle = await screen.findByRole("switch", {
+      name: "Tell me when a song is ready",
+    });
+    // The window opened with defaults while the file couldn't be read.
+    const saved = { ...defaults, notifyWhenDone: false, keepReady: "faster" };
+    vi.mocked(settingsApi.updateSettings).mockRejectedValueOnce(
+      "Aulo has just read your saved settings again. Check them and make that change again.",
+    );
+    vi.mocked(settingsApi.getSettings).mockResolvedValueOnce(
+      saved as settingsApi.Settings,
+    );
+    await user.click(screen.getByRole("switch", { name: /lyrics in videos/i }));
+    await waitFor(() =>
+      expect(props.onSettingsChanged).toHaveBeenCalledWith(saved),
+    );
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("radio", { name: "Start faster" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(props.warn).toHaveBeenCalledWith(
+      expect.stringContaining("read your saved settings again"),
     );
   });
 
