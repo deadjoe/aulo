@@ -429,6 +429,7 @@ enum Job {
 #[derive(Default)]
 struct State {
     loaded: bool,
+    library_warning: Option<String>,
     works: Vec<Work>,
     collections: Collections,
     collection_error: Option<String>,
@@ -484,6 +485,11 @@ impl SongService {
         let root = library_root(app)?;
         let mut state = self.0 .0.held();
         if !state.loaded {
+            let LibrarySnapshot {
+                songs: mut works,
+                warning,
+            } = load_library(&root)?;
+            state.library_warning = warning;
             state.collections = Collections::load(&root).unwrap_or_else(|e| {
                 state.collection_error = Some(e);
                 Collections::default().normalized()
@@ -494,7 +500,7 @@ impl SongService {
                     .song_ids
                     .retain(|id| valid_id(id) && root.join(id).try_exists().unwrap_or(true));
             }
-            let mut works = load_library(&root);
+
             for work in &mut works {
                 if state.collection_error.is_none()
                     && !state.collections.has_workspace(&work.workspace)
@@ -733,13 +739,22 @@ pub async fn creation_status(app: tauri::AppHandle) -> Result<CreationStatus, St
     })
 }
 
+#[derive(Default, Serialize)]
+pub struct LibrarySnapshot {
+    songs: Vec<Work>,
+    warning: Option<String>,
+}
+
 #[tauri::command]
 pub fn list_songs(
     app: tauri::AppHandle,
     service: tauri::State<SongService>,
-) -> Result<Vec<Work>, String> {
+) -> Result<LibrarySnapshot, String> {
     service.empty_expired_trash(&app);
-    service.with_state(&app, |state| state.works.clone())
+    service.with_state(&app, |state| LibrarySnapshot {
+        songs: state.works.clone(),
+        warning: state.library_warning.clone(),
+    })
 }
 
 /// How long the engine stays loaded after the last song; None until Aulo quits.
@@ -836,6 +851,13 @@ pub async fn release_engine(service: tauri::State<'_, SongService>) -> Result<()
         })
 }
 
+#[derive(Serialize)]
+pub struct CreatedSong {
+    #[serde(flatten)]
+    song: Work,
+    warning: Option<String>,
+}
+
 // Async so the first hardware check (which runs nvidia-smi on Windows) never runs
 // on the main thread.
 #[tauri::command]
@@ -845,7 +867,7 @@ pub async fn create_song(
     request: SongRequest,
     workspace: Option<String>,
     retry_of: Option<String>,
-) -> Result<Work, String> {
+) -> Result<CreatedSong, String> {
     request.validate()?;
     let hardware = tauri::async_runtime::spawn_blocking(crate::creation_hardware_blocker)
         .await
@@ -887,7 +909,7 @@ pub async fn create_song(
         expected_ms: None,
         cover: None,
     };
-    write_record(&root, &work)?;
+    write_record(&root, &work).map_err(|_| NOT_SAVED.to_string())?;
     service.with_state(&app, |state| {
         state.works.insert(0, work.clone());
         state.queue.push_back(work.id.clone());
@@ -916,8 +938,14 @@ pub async fn create_song(
     } else {
         work.request.lyrics.as_str()
     };
-    crate::drafts::remember_song(&app, &work.request.title, lyrics, &work.request.style);
-    Ok(work)
+    let saved =
+        crate::drafts::remember_song(&app, &work.request.title, lyrics, &work.request.style);
+    Ok(CreatedSong {
+        song: work,
+        warning: saved.err().map(|error| {
+            format!("Song accepted, but its text couldn’t be added to Saved. {error}")
+        }),
+    })
 }
 
 /// A song that Try again replaces: one that ended without a song and is still listed.

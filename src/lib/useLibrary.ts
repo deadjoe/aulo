@@ -60,9 +60,15 @@ export function useLibrary(
     let loading = true;
     const received: Song[] = [];
     arrived.current = received;
-    const stopCollections = onCollectionsUpdated(setCollections);
+    // Any update during the initial read supersedes its snapshot.
+    let updated = false;
+    const stopCollections = onCollectionsUpdated((next) => {
+      if (!active) return;
+      updated = true;
+      setCollections(next);
+    });
     listCollections().then(
-      (c) => active && setCollections(c),
+      (c) => active && !updated && setCollections(c),
       (error) => active && onError(String(error)),
     );
     const stop = onSongUpdated((song) => {
@@ -78,7 +84,7 @@ export function useLibrary(
       if (loading) received.push(song);
       setSongs((list) => upsert(list, song));
     });
-    listSongs().then(
+    listSongs((message) => active && onError(message)).then(
       (loaded) => {
         if (!active) return;
         loading = false;
@@ -89,11 +95,15 @@ export function useLibrary(
           ),
         );
       },
-      () => {
+      (error: unknown) => {
         if (!active) return;
         loading = false;
         arrived.current = null;
-        onError("Your songs couldn’t be loaded. Reopen Aulo to try again.");
+        onError(
+          typeof error === "string"
+            ? error
+            : "Your songs couldn’t be loaded. Reopen Aulo to try again.",
+        );
       },
     );
     const stopRemoved = onSongsRemoved(remove);

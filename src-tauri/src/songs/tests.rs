@@ -183,7 +183,7 @@ fn unfinished_works_are_interrupted_and_missing_audio_is_not_completed() {
     write_record(temp.path(), &work(ID, SongState::Running)).unwrap();
     write_record(temp.path(), &work(other, SongState::Completed)).unwrap();
     fs::create_dir_all(temp.path().join("not-a-work")).unwrap();
-    let works = load_library(temp.path());
+    let works = load_library(temp.path()).unwrap().songs;
     assert_eq!(works.len(), 2);
     let interrupted = works.iter().find(|w| w.id == ID).unwrap();
     assert_eq!(interrupted.state, SongState::Interrupted);
@@ -268,7 +268,7 @@ fn finished_audio_whose_record_was_not_saved_is_recovered() {
     }
     // The engine was still writing this one.
     fs::write(temp.path().join(other).join("pending.json"), b"{}").unwrap();
-    let works = load_library(temp.path());
+    let works = load_library(temp.path()).unwrap().songs;
     let recovered = works.iter().find(|w| w.id == ID).unwrap();
     assert_eq!(recovered.state, SongState::Completed);
     assert_eq!(recovered.duration, Some(0.02));
@@ -282,7 +282,7 @@ fn completed_works_with_audio_are_playable() {
     let temp = tempfile::tempdir().unwrap();
     write_record(temp.path(), &work(ID, SongState::Completed)).unwrap();
     fs::write(temp.path().join(ID).join("audio.flac"), TONE).unwrap();
-    let works = load_library(temp.path());
+    let works = load_library(temp.path()).unwrap().songs;
     assert!(works[0]
         .audio_path
         .as_deref()
@@ -351,7 +351,8 @@ fn engine_process_serves_commands_and_streams_events() {
             ID
         ),
     );
-    let process = EngineProcess::start(command, None, 4, Duration::from_secs(5)).expect("ready");
+    let process =
+        EngineProcess::start(command, None, 4, Duration::from_secs(5), || false).expect("ready");
     process
         .send(&generate_command(
             ID,
@@ -383,7 +384,9 @@ fn engines_that_never_become_ready_are_stopped() {
     for body in ["exit 1\n", "exec sleep 30\n"] {
         let started = std::time::Instant::now();
         let command = fixture_engine(dir.path(), body);
-        assert!(EngineProcess::start(command, None, 4, Duration::from_millis(300)).is_err());
+        assert!(
+            EngineProcess::start(command, None, 4, Duration::from_millis(300), || false).is_err()
+        );
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 }
@@ -396,7 +399,7 @@ fn a_crashed_engine_reports_closed_output() {
         dir.path(),
         "read first\necho '{\"protocolVersion\":4,\"event\":\"ready\"}'\nexit 3\n",
     );
-    let process = EngineProcess::start(command, None, 4, Duration::from_secs(5)).unwrap();
+    let process = EngineProcess::start(command, None, 4, Duration::from_secs(5), || false).unwrap();
     assert!(matches!(
         process.next(Duration::from_secs(5)),
         Ok(Output::Closed)
@@ -423,6 +426,7 @@ fn live_engine() -> Live {
         Some(script),
         engine::PROTOCOL_VERSION,
         ENGINE_START,
+        || false,
     )
     .unwrap();
     Live {
@@ -848,7 +852,9 @@ fn corrupt_file_is_not_a_playable_song() {
         &TONE[..TONE.len() - 8],
     ] {
         fs::write(t.path().join(ID).join("audio.flac"), bytes).unwrap();
-        assert!(load_library(t.path())[0].audio_path.is_none());
+        assert!(load_library(t.path()).unwrap().songs[0]
+            .audio_path
+            .is_none());
     }
 }
 
@@ -860,7 +866,9 @@ fn recovery_never_rewrites_a_future_record() {
     write_record(dir.path(), &song).unwrap();
     let path = dir.path().join(ID).join(RECORD);
     let bytes = fs::read(&path).unwrap();
-    assert!(load_library(dir.path()).is_empty());
+    let snapshot = load_library(dir.path()).unwrap();
+    assert!(snapshot.songs.is_empty());
+    assert!(snapshot.warning.unwrap().contains("different version"));
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
@@ -950,4 +958,64 @@ fn prefetch_only_runs_for_completed_vocals_still_in_the_library() {
     s.prepare_lyrics(ID.into());
     s.works[0].trashed_ms = Some(42);
     assert!(s.claim().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn cancelling_a_silent_start_reaps_the_process_and_spares_the_next_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = SongService::default();
+    let mut state = service.0 .0.held();
+    state.queue.extend([ID.to_string(), "next".to_string()]);
+    assert!(matches!(state.claim(), Some(Job::Song(_))));
+    drop(state);
+    let pid = dir.path().join("pid");
+    let command = fixture_engine(
+        dir.path(),
+        &format!("echo $$ > '{}'\nexec sleep 15\n", pid.display()),
+    );
+    let start = std::time::Instant::now();
+    let result = EngineProcess::start(command, None, 4, Duration::from_secs(10), || {
+        if fs::read_to_string(&pid).is_ok_and(|v| !v.trim().is_empty()) {
+            service.request_cancel(ID);
+        }
+        service.start_cancelled()
+    });
+    assert!(result.is_err());
+    assert!(start.elapsed() < Duration::from_secs(5));
+    let pid: i32 = fs::read_to_string(pid).unwrap().trim().parse().unwrap();
+    // SAFETY: signal zero only checks for an existing process.
+    assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+    let mut state = service.0 .0.held();
+    assert_eq!(state.cancel_id.take().as_deref(), Some(ID));
+    state.current = None;
+    assert!(matches!(state.claim(), Some(Job::Song(id)) if id == "next"));
+    drop(state);
+    assert!(!service.start_cancelled());
+}
+
+#[test]
+fn library_distinguishes_first_launch_unavailable_and_partial_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let empty = load_library(&root).unwrap();
+    assert!(empty.songs.is_empty() && empty.warning.is_none());
+    fs::write(&root, b"blocked").unwrap();
+    assert!(load_library(&root).is_err());
+    fs::remove_file(&root).unwrap();
+    write_record(&root, &work(ID, SongState::Failed)).unwrap();
+    let other = root.join(new_id());
+    fs::create_dir(&other).unwrap();
+    let path = other.join(RECORD);
+    fs::write(&path, b"{broken").unwrap();
+    let partial = load_library(&root).unwrap();
+    assert_eq!(partial.songs[0].id, ID);
+    assert!(partial.warning.unwrap().contains("couldn’t be read"));
+    assert_eq!(fs::read(&path).unwrap(), b"{broken");
+    fs::write(&path, br#"{"format":42,"unknown":true}"#).unwrap();
+    assert!(load_library(&root)
+        .unwrap()
+        .warning
+        .unwrap()
+        .contains("different version"));
 }

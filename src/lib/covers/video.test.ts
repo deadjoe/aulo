@@ -210,7 +210,7 @@ describe("song videos", () => {
       onStage: (stage) => stages.push(stage),
     });
     expect(load).toHaveBeenCalledOnce();
-    expect(stages).toEqual(["lyrics", "video"]);
+    expect(stages).toEqual(["lyrics", "video", "saving"]);
     expect(written).toContain("hello moon");
   });
 
@@ -287,3 +287,44 @@ describe("song videos", () => {
     expect(t.start).not.toHaveBeenCalled();
   });
 });
+
+it("releases the native job if a drawing surface cannot be allocated", async () => {
+  const t = transport(2);
+  vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+  await expect(
+    makeVideo({
+      recipe,
+      shape: "square",
+      title: null,
+      transport: t,
+      lyrics: { load: async () => [], style: "focus" },
+    }),
+  ).rejects.toThrow("No drawing surface.");
+  expect(t.cancel).toHaveBeenCalledExactlyOnceWith("job");
+  expect(t.finish).not.toHaveBeenCalled();
+});
+
+it.each(["flush", "send"])(
+  "honours cancellation during the final %s",
+  async (stage) => {
+    const t = transport(2);
+    const stop = new AbortController();
+    const cancel = async () => {
+      stop.abort();
+    };
+    if (stage === "flush")
+      vi.spyOn(FakeEncoder.prototype, "flush").mockImplementation(cancel);
+    else t.send.mockImplementation(cancel);
+    await expect(
+      makeVideo({
+        recipe,
+        shape: "square",
+        title: null,
+        transport: t,
+        signal: stop.signal,
+      }),
+    ).rejects.toBeInstanceOf(VideoCancelled);
+    expect(t.finish).not.toHaveBeenCalled();
+    expect(t.cancel).toHaveBeenCalledExactlyOnceWith("job");
+  },
+);

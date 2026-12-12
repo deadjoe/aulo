@@ -255,8 +255,8 @@ export async function makeVideo({
     load: (job: string) => Promise<LyricLine[]>;
     style: LyricsStyle;
   } | null;
-  /** "lyrics" while the lyrics are being lined up, then "video". */
-  onStage?: (stage: "lyrics" | "video") => void;
+  /** Saving starts when the native writer takes ownership of the job. */
+  onStage?: (stage: "lyrics" | "video" | "saving") => void;
   onProgress?: (share: number) => void;
   signal?: AbortSignal;
 }): Promise<string | null> {
@@ -273,10 +273,10 @@ export async function makeVideo({
   const start = await transport.start(width, height);
   if (!start) return null;
   const { job, fps, frames, motion } = start;
-  let lines: LyricLine[] = [];
-  if (lyrics) {
-    onStage?.("lyrics");
-    try {
+  try {
+    let lines: LyricLine[] = [];
+    if (lyrics) {
+      onStage?.("lyrics");
       if (signal?.aborted) throw new VideoCancelled();
       let abort: (() => void) | undefined;
       try {
@@ -289,114 +289,126 @@ export async function makeVideo({
         if (abort) signal?.removeEventListener("abort", abort);
       }
       if (signal?.aborted) throw new VideoCancelled();
-    } catch (e) {
-      await transport.cancel(job).catch(() => undefined);
-      throw e;
     }
-  }
-  onStage?.("video");
+    if (signal?.aborted) throw new VideoCancelled();
+    onStage?.("video");
 
-  const overlay = document.createElement("canvas");
-  overlay.width = width;
-  overlay.height = height;
-  const overlayContext = overlay.getContext("2d");
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d", { alpha: false });
-  if (!overlayContext || !context) throw new Error("No drawing surface.");
-  drawOverlay(overlayContext, width, height, title, lines.length > 0);
-  const picture = context.createImageData(width, height);
+    const overlay = document.createElement("canvas");
+    overlay.width = width;
+    overlay.height = height;
+    const overlayContext = overlay.getContext("2d");
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!overlayContext || !context) throw new Error("No drawing surface.");
+    drawOverlay(overlayContext, width, height, title, lines.length > 0);
+    const picture = context.createImageData(width, height);
 
-  let failure: unknown = null;
-  let avcc: Uint8Array | null = null;
-  let pending: { frame: number; key: boolean; data: Uint8Array }[] = [];
-  let pendingBytes = 0;
-  let sending: Promise<void> = Promise.resolve();
-  const flushBatch = () => {
-    if (!pending.length) return;
-    const batch = packFrames(pending);
-    pending = [];
-    pendingBytes = 0;
-    // Batches go one after another, in order.
-    sending = sending.then(() => transport.send(job, batch));
-    sending.catch((e: unknown) => {
-      failure ??= e;
-    });
-  };
-  const encoder = new VideoEncoder({
-    output: (chunk, metadata) => {
-      const description = metadata?.decoderConfig?.description;
-      if (description && !avcc)
-        avcc = ArrayBuffer.isView(description)
-          ? new Uint8Array(
-              description.buffer,
-              description.byteOffset,
-              description.byteLength,
-            ).slice()
-          : new Uint8Array(description).slice();
-      const data = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(data);
-      pending.push({
-        frame: Math.round((chunk.timestamp * fps) / 1e6),
-        key: chunk.type === "key",
-        data,
+    let failure: unknown = null;
+    let avcc: Uint8Array | null = null;
+    let pending: { frame: number; key: boolean; data: Uint8Array }[] = [];
+    let pendingBytes = 0;
+    let sending: Promise<void> = Promise.resolve();
+    const flushBatch = () => {
+      if (!pending.length) return;
+      const batch = packFrames(pending);
+      pending = [];
+      pendingBytes = 0;
+      // Batches go one after another, in order.
+      sending = sending.then(() => transport.send(job, batch));
+      sending.catch((e: unknown) => {
+        failure ??= e;
       });
-      pendingBytes += data.length;
-      if (pendingBytes >= BATCH_BYTES) flushBatch();
-    },
-    error: (e) => {
-      failure ??= e;
-    },
-  });
-  try {
-    encoder.configure(config);
-    let shown = -1;
-    for (let i = 0; i < frames; i++) {
+    };
+    const encoder = new VideoEncoder({
+      output: (chunk, metadata) => {
+        const description = metadata?.decoderConfig?.description;
+        if (description && !avcc)
+          avcc = ArrayBuffer.isView(description)
+            ? new Uint8Array(
+                description.buffer,
+                description.byteOffset,
+                description.byteLength,
+              ).slice()
+            : new Uint8Array(description).slice();
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        pending.push({
+          frame: Math.round((chunk.timestamp * fps) / 1e6),
+          key: chunk.type === "key",
+          data,
+        });
+        pendingBytes += data.length;
+        if (pendingBytes >= BATCH_BYTES) flushBatch();
+      },
+      error: (e) => {
+        failure ??= e;
+      },
+    });
+    try {
+      encoder.configure(config);
+      let shown = -1;
+      for (let i = 0; i < frames; i++) {
+        if (signal?.aborted) throw new VideoCancelled();
+        if (failure) throw failure;
+        if (!coverPixels(recipe, picture, momentAt(recipe, motion, i, fps)))
+          throw new Error("The video could not be drawn.");
+        context.putImageData(picture, 0, 0);
+        context.drawImage(overlay, 0, 0);
+        if (lines.length)
+          drawLyrics(
+            context,
+            width,
+            height,
+            lines,
+            i / fps,
+            lyrics!.style,
+            title !== null,
+          );
+        drawProgress(context, width, height, i / Math.max(1, frames - 1));
+        const frame = new VideoFrame(canvas, {
+          timestamp: Math.round((i * 1e6) / fps),
+          duration: Math.round(1e6 / fps),
+        });
+        try {
+          encoder.encode(frame, {
+            keyFrame: i % (fps * KEY_EVERY_SECONDS) === 0,
+          });
+        } finally {
+          frame.close();
+        }
+        // Let the encoder keep up, and let the window breathe.
+        while (encoder.encodeQueueSize > 6) {
+          if (signal?.aborted) throw new VideoCancelled();
+          if (failure) throw failure;
+          await new Promise((resolve) => setTimeout(resolve, 4));
+        }
+        if (i % 15 === 0)
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        const share = Math.floor(((i + 1) / frames) * 100);
+        if (share !== shown) {
+          shown = share;
+          onProgress?.((i + 1) / frames);
+        }
+      }
+      if (signal?.aborted) throw new VideoCancelled();
+      await encoder.flush();
       if (signal?.aborted) throw new VideoCancelled();
       if (failure) throw failure;
-      if (!coverPixels(recipe, picture, momentAt(recipe, motion, i, fps)))
-        throw new Error("The video could not be drawn.");
-      context.putImageData(picture, 0, 0);
-      context.drawImage(overlay, 0, 0);
-      if (lines.length)
-        drawLyrics(
-          context,
-          width,
-          height,
-          lines,
-          i / fps,
-          lyrics!.style,
-          title !== null,
-        );
-      drawProgress(context, width, height, i / Math.max(1, frames - 1));
-      const frame = new VideoFrame(canvas, {
-        timestamp: Math.round((i * 1e6) / fps),
-        duration: Math.round(1e6 / fps),
-      });
-      encoder.encode(frame, { keyFrame: i % (fps * KEY_EVERY_SECONDS) === 0 });
-      frame.close();
-      // Let the encoder keep up, and let the window breathe.
-      while (encoder.encodeQueueSize > 6)
-        await new Promise((resolve) => setTimeout(resolve, 4));
-      if (i % 15 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
-      const share = Math.floor(((i + 1) / frames) * 100);
-      if (share !== shown) {
-        shown = share;
-        onProgress?.((i + 1) / frames);
-      }
+      flushBatch();
+      await sending;
+      if (signal?.aborted) throw new VideoCancelled();
+      if (failure) throw failure;
+      if (!avcc) throw new Error("The video encoder gave no description.");
+    } finally {
+      if (encoder.state !== "closed") encoder.close();
     }
-    await encoder.flush();
-    if (failure) throw failure;
-    flushBatch();
-    await sending;
-    if (failure) throw failure;
-    if (!avcc) throw new Error("The video encoder gave no description.");
+    if (signal?.aborted) throw new VideoCancelled();
+    onStage?.("saving");
     return await transport.finish(job, avcc);
   } catch (e) {
     await transport.cancel(job).catch(() => undefined);
     throw e;
-  } finally {
-    if (encoder.state !== "closed") encoder.close();
   }
 }

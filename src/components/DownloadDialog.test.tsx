@@ -122,9 +122,9 @@ describe("Download › Video", () => {
 
   it("asks for lyrics in the chosen look only when they are on", async () => {
     const user = userEvent.setup();
-    let stage: (s: "lyrics" | "video") => void = () => {};
+    let stage: (s: "lyrics" | "video" | "saving") => void = () => {};
     makeVideo.mockImplementation(
-      (options: { onStage: (s: "lyrics" | "video") => void }) => {
+      (options: { onStage: (s: "lyrics" | "video" | "saving") => void }) => {
         stage = options.onStage;
         return new Promise(() => {});
       },
@@ -143,6 +143,9 @@ describe("Download › Video", () => {
     ).toBeVisible();
     stage("video");
     expect(await screen.findByText(/Making your video… 0%/)).toBeVisible();
+    stage("saving");
+    expect(await screen.findByText("Saving…")).toBeDisabled();
+    expect(screen.queryByText("Cancel")).not.toBeInTheDocument();
     cleanup();
     makeVideo.mockReset();
     makeVideo.mockImplementation(() => new Promise(() => {}));

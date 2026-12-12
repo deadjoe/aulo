@@ -144,7 +144,7 @@ export default function DownloadDialog({
         lyrics: covers.lyrics ? { load, style: covers.lyrics } : null,
         onStage: (stage) => {
           setTiming(stage === "lyrics" ? "checking" : null);
-          setProgress(0);
+          setProgress(stage === "saving" ? null : 0);
         },
         onProgress: setProgress,
         signal: controller.signal,

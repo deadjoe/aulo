@@ -81,6 +81,11 @@ impl SongService {
         }
     }
 
+    pub(super) fn start_cancelled(&self) -> bool {
+        let state = self.0 .0.held();
+        state.stopping || (state.current.is_some() && state.current == state.cancel_id)
+    }
+
     fn start_engine(
         &self,
         base: &Path,
@@ -98,6 +103,7 @@ impl SongService {
             Some(script),
             engine::PROTOCOL_VERSION,
             ENGINE_START,
+            || self.start_cancelled(),
         )?;
         let mut state = self.0 .0.held();
         state.child = Some(process.child.clone());

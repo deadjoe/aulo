@@ -140,17 +140,22 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Keep what a song was made from; used when a song is created. Failures are quiet.
-pub fn remember_song(app: &tauri::AppHandle, title: &str, lyrics: &str, style: &str) {
-    let _ = change(app, |saved| {
+/// Keep what a song was made from; used when a song is created. A failed copy must not undo creation.
+pub fn remember_song(
+    app: &tauri::AppHandle,
+    title: &str,
+    lyrics: &str,
+    style: &str,
+) -> Result<(), String> {
+    change(app, |saved| {
         if !lyrics.trim().is_empty() {
-            let _ = saved.remember(Kind::Lyrics, title, lyrics, now_ms(), new_id);
+            saved.remember(Kind::Lyrics, title, lyrics, now_ms(), new_id)?;
         }
         if !style.trim().is_empty() {
-            let _ = saved.remember(Kind::Styles, title, style, now_ms(), new_id);
+            saved.remember(Kind::Styles, title, style, now_ms(), new_id)?;
         }
         Ok(())
-    });
+    })
 }
 
 fn new_id() -> String {

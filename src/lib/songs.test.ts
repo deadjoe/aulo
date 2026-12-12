@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { creatingText, type Song } from "./songs";
+import { describe, expect, it, vi } from "vitest";
+import { creatingText, listSongs, type Song } from "./songs";
 
 const song = (fields: Partial<Song>): Song => ({
   id: "a",
@@ -52,4 +52,21 @@ describe("the words under a song being made", () => {
       creatingText(song({ state: "failed", message: "Shorten them." }), 0),
     ).toBe("Shorten them.");
   });
+});
+
+it("delivers readable songs and the native library warning together", async () => {
+  const warning =
+    "Some songs couldn’t be read. Check folder access or restore a backup.";
+  const songs = [song({ state: "completed" })];
+  const invoke = vi.fn(async (_command: string) => ({ songs, warning }));
+  vi.stubGlobal("window", { __TAURI_INTERNALS__: { invoke } });
+  vi.stubGlobal("isTauri", true);
+  try {
+    const warn = vi.fn();
+    expect(await listSongs(warn)).toEqual(songs);
+    expect(invoke.mock.calls[0]?.[0]).toBe("list_songs");
+    expect(warn).toHaveBeenCalledExactlyOnceWith(warning);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
