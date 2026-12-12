@@ -21,7 +21,7 @@ pub enum Output {
 
 pub struct EngineProcess {
     pub child: Arc<Mutex<Child>>,
-    pub input: Arc<Mutex<Option<ChildStdin>>>,
+    input: Arc<Mutex<Option<ChildStdin>>>,
     events: Receiver<Output>,
     // Kept alive for as long as the process may read the script.
     _script: Option<tempfile::NamedTempFile>,
@@ -250,7 +250,7 @@ mod jobs {
     }
 }
 
-pub fn send_line(
+fn send_line(
     input: &Arc<Mutex<Option<ChildStdin>>>,
     value: &serde_json::Value,
 ) -> Result<(), String> {

@@ -4,7 +4,9 @@
 //! ordered lists that can hold any song, more than once across playlists. Both are
 //! kept in `<library>/collections.json`, replaced atomically on every change.
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path};
+#[cfg(test)]
+use std::fs;
+use std::path::Path;
 
 pub const DEFAULT_WORKSPACE: &str = "default";
 const FILE: &str = "collections.json";
@@ -54,7 +56,7 @@ fn clean_name(name: &str) -> Result<String, String> {
 
 impl Collections {
     /// My Workspace always exists, comes first and is never archived.
-    fn normalized(mut self) -> Self {
+    pub(crate) fn normalized(mut self) -> Self {
         self.workspaces.retain(|w| !w.id.is_empty());
         match self
             .workspaces
@@ -79,22 +81,11 @@ impl Collections {
         self
     }
 
-    pub fn load(root: &Path) -> Self {
-        fs::read(root.join(FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Collections>(&bytes).ok())
-            .unwrap_or_default()
-            .normalized()
+    pub fn load(root: &Path) -> Result<Self, String> {
+        crate::storage::read::<Self>(&root.join(FILE)).map(Self::normalized)
     }
-
     pub fn save(&self, root: &Path) -> Result<(), String> {
-        fs::create_dir_all(root).map_err(|e| e.to_string())?;
-        let mut tmp = tempfile::NamedTempFile::new_in(root).map_err(|e| e.to_string())?;
-        serde_json::to_writer_pretty(&mut tmp, self).map_err(|e| e.to_string())?;
-        tmp.as_file().sync_all().map_err(|e| e.to_string())?;
-        tmp.persist(root.join(FILE))
-            .map_err(|e| e.error.to_string())?;
-        Ok(())
+        crate::storage::save(&root.join(FILE), self)
     }
 
     pub fn has_workspace(&self, id: &str) -> bool {
@@ -241,7 +232,7 @@ mod tests {
     #[test]
     fn my_workspace_always_exists_first_and_is_never_archived() {
         let dir = tempfile::tempdir().unwrap();
-        let loaded = Collections::load(dir.path());
+        let loaded = Collections::load(dir.path()).unwrap();
         assert_eq!(loaded.workspaces[0].id, DEFAULT_WORKSPACE);
         assert_eq!(loaded.workspaces[0].name, "My Workspace");
 
@@ -259,7 +250,7 @@ mod tests {
             archived: true,
         });
         stored.save(dir.path()).unwrap();
-        let loaded = Collections::load(dir.path());
+        let loaded = Collections::load(dir.path()).unwrap();
         assert_eq!(loaded.workspaces[0].id, DEFAULT_WORKSPACE);
         assert!(!loaded.workspaces[0].archived);
         assert_eq!(loaded.workspaces[0].name, "Mine");
@@ -309,9 +300,11 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_still_yields_my_workspace() {
+    fn a_damaged_file_is_not_an_empty_collection() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(FILE), b"{broken").unwrap();
-        assert_eq!(Collections::load(dir.path()).workspaces.len(), 1);
+        assert!(Collections::load(dir.path()).is_err());
+        assert!(Collections::default().save(dir.path()).is_err());
+        assert_eq!(fs::read(dir.path().join(FILE)).unwrap(), b"{broken");
     }
 }

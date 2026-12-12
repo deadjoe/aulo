@@ -12,6 +12,7 @@ mod runner;
 mod settings;
 mod share;
 mod songs;
+mod storage;
 mod support;
 mod version;
 mod video;

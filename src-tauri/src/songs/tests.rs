@@ -15,6 +15,7 @@ fn request() -> SongRequest {
 
 fn work(id: &str, state: SongState) -> Work {
     Work {
+        revision: 0,
         format: crate::FormatVersion::CURRENT,
         id: id.into(),
         created_ms: 1,
@@ -194,6 +195,8 @@ fn unfinished_works_are_interrupted_and_missing_audio_is_not_completed() {
     assert!(missing.audio_path.is_none());
 }
 
+const TONE: &[u8] = include_bytes!("tone.flac");
+
 /// A FLAC header for 48 kHz stereo 24-bit audio of `frames` frames.
 fn flac_header(frames: u64) -> Vec<u8> {
     let mut bytes = b"fLaC".to_vec();
@@ -261,14 +264,14 @@ fn finished_audio_whose_record_was_not_saved_is_recovered() {
     let other = "fedcba9876543210fedcba9876543210";
     for id in [ID, other] {
         write_record(temp.path(), &work(id, SongState::Running)).unwrap();
-        fs::write(temp.path().join(id).join("audio.flac"), flac_header(96_000)).unwrap();
+        fs::write(temp.path().join(id).join("audio.flac"), TONE).unwrap();
     }
     // The engine was still writing this one.
     fs::write(temp.path().join(other).join("pending.json"), b"{}").unwrap();
     let works = load_library(temp.path());
     let recovered = works.iter().find(|w| w.id == ID).unwrap();
     assert_eq!(recovered.state, SongState::Completed);
-    assert_eq!(recovered.duration, Some(2.0));
+    assert_eq!(recovered.duration, Some(0.02));
     assert!(recovered.audio_path.is_some());
     let unfinished = works.iter().find(|w| w.id == other).unwrap();
     assert_eq!(unfinished.state, SongState::Interrupted);
@@ -278,7 +281,7 @@ fn finished_audio_whose_record_was_not_saved_is_recovered() {
 fn completed_works_with_audio_are_playable() {
     let temp = tempfile::tempdir().unwrap();
     write_record(temp.path(), &work(ID, SongState::Completed)).unwrap();
-    fs::write(temp.path().join(ID).join("audio.flac"), b"fixture").unwrap();
+    fs::write(temp.path().join(ID).join("audio.flac"), TONE).unwrap();
     let works = load_library(temp.path());
     assert!(works[0]
         .audio_path
@@ -309,18 +312,18 @@ fn events_update_progress_and_completion_requires_real_audio() {
         parse_event(br#"{"protocolVersion":4,"event":"progress","stage":"hacking"}"#).unwrap();
     assert!(!apply_event(&mut w, &unknown, folder));
     let done = parse_event(
-        br#"{"protocolVersion":4,"event":"completed","work":{"audio":"audio.flac","duration":61.5}}"#,
+        br#"{"protocolVersion":4,"event":"completed","work":{"audio":"audio.flac","duration":0.02}}"#,
     )
     .unwrap();
     assert!(!apply_event(&mut w, &done, folder));
     assert_eq!(w.state, SongState::Running);
-    fs::write(folder.join("audio.flac"), b"fixture").unwrap();
+    fs::write(folder.join("audio.flac"), TONE).unwrap();
     fs::write(folder.join("pending.json"), b"{}").unwrap();
     assert!(!apply_event(&mut w, &done, folder));
     fs::remove_file(folder.join("pending.json")).unwrap();
     assert!(apply_event(&mut w, &done, folder));
     assert_eq!(w.state, SongState::Completed);
-    assert_eq!(w.duration, Some(61.5));
+    assert_eq!(w.duration, Some(0.02));
     assert!(parse_event(br#"{"protocolVersion":2,"event":"failed"}"#).is_none());
 }
 
@@ -469,7 +472,7 @@ fn live_song(live: &Live, cancel_at: Option<&str>) -> (Vec<EngineEvent>, PathBuf
 
 #[test]
 #[ignore = "Generates two real songs with one resident development engine"]
-fn live_resident_engine_generates_and_reuses_the_model() {
+fn live_engine_generates_again_after_cancellation() {
     let live = live_engine();
     let (events, folder, first) = live_song(&live, None);
     let mut w = work(
@@ -772,22 +775,44 @@ fn the_expected_time_follows_the_length_of_the_lyrics() {
 }
 
 #[test]
-fn every_reason_aulo_accepts_is_one_the_engine_sends_and_explained() {
-    // runtime/tests checks the other direction: every reason bridge.py sends is here.
-    let bridge = include_str!("../../../runtime/bridge.py");
-    let generic = failure_message("anything else");
-    for reason in ENGINE_FAILURES.iter().filter(|r| **r != "unknown") {
-        assert!(
-            bridge.contains(&format!("\"{reason}\"")),
-            "bridge.py never sends {reason}"
-        );
-        assert_ne!(failure_message(reason), generic, "{reason} has no message");
-    }
-    // Each reason points to its own remedy.
-    assert_ne!(
-        failure_message("folder_name"),
-        failure_message("engine_damaged")
+fn bridge_failures_survive_the_wire_and_reach_the_right_song() {
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let output = Command::new(python)
+        .args(["-B", "../runtime/tests/emit_failures.py"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
     );
+    let text = String::from_utf8(output.stdout).unwrap();
+    let mut lines = text.lines();
+    assert_eq!(
+        parse_event(lines.next().unwrap().as_bytes()).unwrap().event,
+        "ready"
+    );
+    let expected = [
+        "lyrics_too_long",
+        "out_of_memory",
+        "graphics_driver",
+        "models_damaged",
+        "engine_damaged",
+        "folder_name",
+        "unknown",
+    ];
+    assert_eq!(expected.len(), ENGINE_FAILURES.len());
+    for reason in expected {
+        let event = parse_event(lines.next().unwrap().as_bytes()).unwrap();
+        assert_eq!(event.work_id.as_deref(), Some(ID));
+        assert_eq!(event.reason.as_deref(), Some(reason));
+        let mut song = work(ID, SongState::Running);
+        assert!(apply_event(&mut song, &event, Path::new(".")));
+        assert_eq!(song.state, SongState::Failed);
+        assert_eq!(song.failure.as_deref(), Some(reason));
+        assert_eq!(song.message.as_deref(), Some(failure_message(reason)));
+    }
+    assert!(lines.next().is_none());
 }
 
 #[test]
@@ -795,4 +820,64 @@ fn a_slow_engine_start_is_not_a_damaged_install_or_an_unsupported_computer() {
     assert_eq!(creation_blocker("unavailable"), "engine");
     assert_eq!(creation_blocker("not_installed"), "damaged");
     assert_eq!(creation_blocker("unsupported"), "unsupported");
+}
+
+#[test]
+fn claimed_song_blocks_unload_before_engine_start() {
+    let s = SongService::default();
+    {
+        let mut state = s.0 .0.held();
+        state.queue.push_back(ID.into());
+        state.works.push(work(ID, SongState::Queued));
+        assert!(matches!(state.claim(), Some(Job::Song(_))));
+    }
+    assert!(s.making_songs());
+    assert!(s.unload_engine().is_err());
+    s.request_cancel(ID);
+    s.request_cancel("stale");
+    assert_eq!(s.0 .0.held().cancel_id.as_deref(), Some(ID));
+}
+#[test]
+fn corrupt_file_is_not_a_playable_song() {
+    let t = tempfile::tempdir().unwrap();
+    write_record(t.path(), &work(ID, SongState::Completed)).unwrap();
+    for bytes in [
+        b"fixture".as_slice(),
+        &[],
+        &flac_header(960),
+        &TONE[..TONE.len() - 8],
+    ] {
+        fs::write(t.path().join(ID).join("audio.flac"), bytes).unwrap();
+        assert!(load_library(t.path())[0].audio_path.is_none());
+    }
+}
+
+#[test]
+fn recovery_never_rewrites_a_future_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut song = work(ID, SongState::Running);
+    song.format = crate::FormatVersion(2);
+    write_record(dir.path(), &song).unwrap();
+    let path = dir.path().join(ID).join(RECORD);
+    let bytes = fs::read(&path).unwrap();
+    assert!(load_library(dir.path()).is_empty());
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn failed_index_save_does_not_resurrect_removed_songs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = State::default();
+    state.works.push(work(ID, SongState::Completed));
+    let ids = vec![ID.to_owned()];
+    state
+        .collections
+        .create_playlist("p".into(), "List", 1)
+        .unwrap();
+    state.collections.add_to_playlist("p", &ids).unwrap();
+    let bad_root = dir.path().join("file");
+    fs::write(&bad_root, b"not a folder").unwrap();
+    assert!(state.forget_deleted(&bad_root, &ids).is_err());
+    assert!(state.works.is_empty());
+    assert!(state.collections.playlists[0].song_ids.is_empty());
 }

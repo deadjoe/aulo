@@ -258,8 +258,8 @@ function CreatingSection({
         title="Between songs"
         detail={
           settings.keepReady === "faster"
-            ? "Aulo stays ready until you quit, so your next song starts sooner. It keeps using a lot of memory meanwhile."
-            : "Aulo gives its memory back 10 minutes after your last song. The next song then takes a little longer to start."
+            ? "Aulo stays ready until you quit. This uses memory and can help your next song start sooner."
+            : "Aulo closes the music session after 10 minutes of inactivity to free memory."
         }
       >
         <Choice
@@ -275,7 +275,7 @@ function CreatingSection({
       {memory?.loaded && !memory.busy && (
         <Row
           title="Aulo is holding memory"
-          detail="It’s staying ready for your next song."
+          detail="Close the current music session to free memory."
         >
           <button
             className="secondary small"

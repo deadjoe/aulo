@@ -4,7 +4,6 @@
 
 use crate::Held;
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
@@ -92,21 +91,20 @@ impl Settings {
 }
 
 pub fn load(base: &Path) -> Settings {
-    fs::read(base.join(FILE))
+    crate::storage::read::<Settings>(&base.join(FILE))
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
         .filter(Settings::valid)
         .unwrap_or_default()
 }
 
 pub fn save(base: &Path, settings: &Settings) -> Result<(), String> {
-    fs::create_dir_all(base).map_err(|e| e.to_string())?;
-    let mut tmp = tempfile::NamedTempFile::new_in(base).map_err(|e| e.to_string())?;
-    serde_json::to_writer_pretty(&mut tmp, settings).map_err(|e| e.to_string())?;
-    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
-    tmp.persist(base.join(FILE))
-        .map_err(|e| e.error.to_string())?;
-    Ok(())
+    let existing: Settings = crate::storage::read(&base.join(FILE))?;
+    if !existing.valid() {
+        return Err(
+            "Your earlier settings couldn’t be read. Restore your settings and reopen Aulo.".into(),
+        );
+    }
+    crate::storage::save(&base.join(FILE), settings)
 }
 
 /// The current settings, read once and kept in memory.
@@ -143,11 +141,12 @@ pub fn update_settings(app: tauri::AppHandle, settings: Settings) -> Result<Sett
     if !settings.valid() {
         return Err("That choice isn’t available.".into());
     }
-    save(&base(&app)?, &settings).map_err(|_| {
-        "Aulo couldn’t save your settings. Make sure your disk has free space, then try again."
-            .to_string()
-    })?;
-    *app.state::<SettingsStore>().0.held() = Some(settings.clone());
+    {
+        let store = app.state::<SettingsStore>();
+        let mut current = store.0.held();
+        save(&base(&app)?, &settings)?;
+        *current = Some(settings.clone());
+    }
     let songs = app.state::<crate::songs::SongService>();
     songs.apply_settings(&settings);
     songs.empty_expired_trash(&app);
@@ -157,6 +156,7 @@ pub fn update_settings(app: tauri::AppHandle, settings: Settings) -> Result<Sett
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn missing_or_damaged_settings_mean_the_defaults() {
@@ -170,6 +170,7 @@ mod tests {
         assert_eq!(defaults.lyrics_style, LyricsStyle::Focus);
         fs::write(dir.path().join(FILE), b"{not json").unwrap();
         assert_eq!(load(dir.path()), Settings::default());
+        assert!(save(dir.path(), &defaults).is_err());
         // A value Settings never offers is not trusted.
         fs::write(dir.path().join(FILE), br#"{"emptyTrashAfterDays":1}"#).unwrap();
         assert_eq!(load(dir.path()), Settings::default());

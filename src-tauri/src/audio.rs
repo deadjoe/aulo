@@ -39,11 +39,13 @@ pub fn decode_flac(path: &Path) -> Result<Pcm, String> {
     })
 }
 
-/// A finished FLAC's length in seconds, from its header; None unless it is playable.
+/// Read one complete block to reject empty or corrupt files without decoding
+/// the entire library at startup. Later damage is handled by the player.
 pub fn flac_duration(path: &Path) -> Option<f64> {
-    let reader = claxon::FlacReader::open(path).ok()?;
+    let mut reader = claxon::FlacReader::open(path).ok()?;
     let info = reader.streaminfo();
     let frames = info.samples.filter(|&n| n > 0)?;
+    reader.samples().next()?.ok()?;
     (info.sample_rate > 0).then(|| frames as f64 / info.sample_rate as f64)
 }
 

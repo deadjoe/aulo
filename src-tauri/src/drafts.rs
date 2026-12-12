@@ -3,7 +3,6 @@
 
 use crate::Held;
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -103,21 +102,11 @@ impl SavedFile {
     }
 }
 
-pub fn load(base: &Path) -> SavedFile {
-    fs::read(base.join(FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+fn load(base: &Path) -> Result<SavedFile, String> {
+    crate::storage::read(&base.join(FILE))
 }
-
-pub fn save(base: &Path, saved: &SavedFile) -> Result<(), String> {
-    fs::create_dir_all(base).map_err(|e| e.to_string())?;
-    let mut tmp = tempfile::NamedTempFile::new_in(base).map_err(|e| e.to_string())?;
-    serde_json::to_writer(&mut tmp, saved).map_err(|e| e.to_string())?;
-    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
-    tmp.persist(base.join(FILE))
-        .map_err(|e| e.error.to_string())?;
-    Ok(())
+fn save(base: &Path, saved: &SavedFile) -> Result<(), String> {
+    crate::storage::save(&base.join(FILE), saved)
 }
 
 #[derive(Default)]
@@ -127,9 +116,6 @@ fn base(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     crate::data_dir(app)
 }
 
-const NOT_SAVED: &str =
-    "Aulo couldn’t save that. Make sure your disk has free space, then try again.";
-
 /// Run `f` on the saved lists and write them back; nothing changes if writing fails.
 fn change<T>(
     app: &tauri::AppHandle,
@@ -138,9 +124,12 @@ fn change<T>(
     let base = base(app)?;
     let store = app.state::<SavedStore>();
     let mut current = store.0.held();
-    let mut next = current.clone().unwrap_or_else(|| load(&base));
+    let mut next = match current.as_ref() {
+        Some(saved) => saved.clone(),
+        None => load(&base)?,
+    };
     let result = f(&mut next)?;
-    save(&base, &next).map_err(|_| NOT_SAVED.to_string())?;
+    save(&base, &next)?;
     *current = Some(next);
     Ok(result)
 }
@@ -173,8 +162,10 @@ pub fn list_saved(app: tauri::AppHandle, kind: Kind) -> Result<Vec<Saved>, Strin
     let base = base(&app)?;
     let store = app.state::<SavedStore>();
     let mut current = store.0.held();
-    let file = current.get_or_insert_with(|| load(&base));
-    Ok(file.list(kind).to_vec())
+    if current.is_none() {
+        *current = Some(load(&base)?);
+    }
+    Ok(current.as_ref().unwrap().list(kind).to_vec())
 }
 
 #[tauri::command]
@@ -200,6 +191,7 @@ pub fn delete_saved(app: tauri::AppHandle, kind: Kind, id: String) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn ids() -> impl FnMut() -> String {
         let mut n = 0;
@@ -253,7 +245,7 @@ mod tests {
         let text = "warm piano, ".repeat(200);
         saved.remember(Kind::Styles, "", &text, 1, ids()).unwrap();
         save(dir.path(), &saved).unwrap();
-        let loaded = load(dir.path());
+        let loaded = load(dir.path()).unwrap();
         assert_eq!(loaded.styles[0].text, text.trim());
     }
 
@@ -269,12 +261,32 @@ mod tests {
             .remember(Kind::Styles, "A", "folk", 1, &mut id)
             .unwrap();
         save(dir.path(), &saved).unwrap();
-        let mut loaded = load(dir.path());
+        let mut loaded = load(dir.path()).unwrap();
         assert_eq!(loaded, saved);
         assert!(loaded.forget(Kind::Lyrics, "id1"));
         assert!(!loaded.forget(Kind::Lyrics, "id1"));
         assert_eq!(loaded.lyrics.len(), 0);
         fs::write(dir.path().join(FILE), b"{broken").unwrap();
-        assert_eq!(load(dir.path()), SavedFile::default());
+        assert!(load(dir.path()).is_err());
+    }
+    #[test]
+    fn damaged_or_newer_data_survives_repeated_automatic_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let mut cached = load(dir.path()).unwrap();
+        cached
+            .remember(Kind::Styles, "", "new", 123, new_id)
+            .unwrap();
+        for bytes in [
+            r#"{"lyrics":[{"id":"a","title":"old","text":"original","savedMs":123},{"id":"broken"}]}"#,
+            r#"{"format":2,"future":"original"}"#,
+        ] {
+            fs::write(&path, bytes).unwrap();
+            assert!(load(dir.path()).is_err());
+            for _ in 0..2 {
+                assert!(save(dir.path(), &cached).is_err());
+                assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
+            }
+        }
     }
 }

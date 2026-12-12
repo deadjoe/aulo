@@ -8,14 +8,14 @@ use crate::Held;
 use crate::{
     collections::{Collections, Playlist, Workspace, DEFAULT_WORKSPACE},
     engine, models,
-    runner::{send_line, EngineProcess, KeepAwake, Output},
+    runner::{EngineProcess, KeepAwake, Output},
 };
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
     fs::{self, File},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{mpsc, Arc, Condvar, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -95,6 +95,8 @@ pub enum SongState {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Work {
+    #[serde(default)]
+    pub revision: u64,
     #[serde(default)]
     pub format: crate::FormatVersion,
     pub id: String,
@@ -293,81 +295,8 @@ pub fn valid_id(id: &str) -> bool {
 const NOT_SAVED: &str =
     "Aulo couldn’t save that change. Make sure your disk has free space, then try again.";
 
-/// Change a work and save it, or leave it exactly as it was.
-fn save_change(root: &Path, work: &mut Work, f: impl FnOnce(&mut Work)) -> Result<(), String> {
-    let before = work.clone();
-    f(work);
-    write_record(root, work).map_err(|_| {
-        *work = before;
-        NOT_SAVED.to_string()
-    })
-}
-
-fn write_record(root: &Path, work: &Work) -> Result<(), String> {
-    let folder = root.join(&work.id);
-    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let mut tmp = tempfile::NamedTempFile::new_in(&folder).map_err(|e| e.to_string())?;
-    serde_json::to_writer_pretty(&mut tmp, work).map_err(|e| e.to_string())?;
-    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
-    tmp.persist(folder.join(RECORD))
-        .map_err(|e| e.error.to_string())?;
-    Ok(())
-}
-
-/// Read every work, reconciling anything a previous session left unfinished.
-pub fn load_library(root: &Path) -> Vec<Work> {
-    let mut works = Vec::new();
-    let Ok(entries) = fs::read_dir(root) else {
-        return works;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !valid_id(&name) {
-            continue;
-        }
-        let Ok(bytes) = fs::read(entry.path().join(RECORD)) else {
-            continue;
-        };
-        let Ok(mut work) = serde_json::from_slice::<Work>(&bytes) else {
-            continue;
-        };
-        if work.id != name {
-            continue;
-        }
-        if work.active() {
-            let audio = entry.path().join("audio.flac");
-            // The engine removes pending.json only after the audio is complete and flushed,
-            // so a finished song whose record could not be saved is still recognised.
-            let finished = (!entry.path().join("pending.json").exists())
-                .then(|| crate::audio::flac_duration(&audio))
-                .flatten();
-            if let Some(duration) = finished {
-                work.state = SongState::Completed;
-                work.duration = Some(duration);
-                work.message = None;
-            } else {
-                work.state = SongState::Interrupted;
-                work.message = Some("Aulo closed before this song was finished.".into());
-            }
-            work.stage = None;
-            work.progress = None;
-            let _ = write_record(root, &work);
-        }
-        if work.state == SongState::Completed {
-            let audio = entry.path().join("audio.flac");
-            if audio.is_file() && !entry.path().join("pending.json").exists() {
-                work.audio_path = Some(audio.to_string_lossy().into_owned());
-            } else {
-                work.state = SongState::Failed;
-                work.audio_path = None;
-                work.message = Some("This song's audio file is missing.".into());
-            }
-        }
-        works.push(work);
-    }
-    works.sort_by_key(|w| std::cmp::Reverse(w.created_ms));
-    works
-}
+mod records;
+use records::{load_library, save_change, write_record};
 
 /// One engine event, as written by `runtime/bridge.py`.
 #[derive(Debug, Deserialize, PartialEq)]
@@ -435,7 +364,7 @@ pub fn apply_event(work: &mut Work, event: &EngineEvent, folder: &Path) -> bool 
             if result.audio != "audio.flac"
                 || !result.duration.is_finite()
                 || result.duration <= 0.0
-                || !audio.is_file()
+                || crate::audio::flac_duration(&audio).is_none()
                 || folder.join("pending.json").exists()
             {
                 return false;
@@ -502,6 +431,7 @@ struct State {
     loaded: bool,
     works: Vec<Work>,
     collections: Collections,
+    collection_error: Option<String>,
     queue: VecDeque<String>,
     /// Finished songs whose lyrics wait to be timed for a video, each with the one waiting
     /// for the answer. They go before songs in the queue: they take seconds, not minutes.
@@ -512,7 +442,6 @@ struct State {
     current: Option<String>,
     /// A cancellation for the work being started or run; it survives the gap before sending.
     cancel_id: Option<String>,
-    input: Option<Arc<Mutex<Option<ChildStdin>>>>,
     child: Option<Arc<Mutex<Child>>>,
     worker: bool,
     stopping: bool,
@@ -522,6 +451,7 @@ struct State {
     release: bool,
 }
 
+mod scheduling;
 #[derive(Clone, Default)]
 pub struct SongService(Arc<(Mutex<State>, Condvar)>);
 
@@ -553,10 +483,21 @@ impl SongService {
         let root = library_root(app)?;
         let mut state = self.0 .0.held();
         if !state.loaded {
-            state.collections = Collections::load(&root);
+            state.collections = Collections::load(&root).unwrap_or_else(|e| {
+                state.collection_error = Some(e);
+                Collections::default().normalized()
+            });
+            // Reconcile index entries left by an interrupted trash operation.
+            for playlist in &mut state.collections.playlists {
+                playlist
+                    .song_ids
+                    .retain(|id| valid_id(id) && root.join(id).try_exists().unwrap_or(true));
+            }
             let mut works = load_library(&root);
             for work in &mut works {
-                if !state.collections.has_workspace(&work.workspace) {
+                if state.collection_error.is_none()
+                    && !state.collections.has_workspace(&work.workspace)
+                {
                     work.workspace = DEFAULT_WORKSPACE.into();
                 }
             }
@@ -584,6 +525,7 @@ impl SongService {
         let mut state = self.0 .0.held();
         if let Some(work) = state.works.iter_mut().find(|w| w.id == id) {
             f(work);
+            work.revision = work.revision.saturating_add(1);
             if persist {
                 let _ = write_record(&root, work);
             }
@@ -656,10 +598,7 @@ impl SongService {
         let state = self.0 .0.held();
         EngineMemory {
             loaded: state.child.is_some(),
-            busy: state.current.is_some()
-                || !state.queue.is_empty()
-                || state.timing.is_some()
-                || !state.lyrics.is_empty(),
+            busy: state.busy(),
         }
     }
 
@@ -675,304 +614,11 @@ impl SongService {
         if expired.is_empty() {
             return;
         }
-        if let Ok(deleted) = delete_trashed(app, self, &expired) {
-            let _ = app.emit("songs-removed", deleted);
-        }
-    }
-
-    fn forget_engine(&self) {
-        let mut state = self.0 .0.held();
-        state.input = None;
-        state.child = None;
-    }
-
-    fn work_loop(&self, app: tauri::AppHandle) {
-        let mut engine: Option<EngineProcess> = None;
-        loop {
-            let next = {
-                let (lock, wake) = &*self.0;
-                let mut state = lock.held();
-                loop {
-                    if state.stopping {
-                        return;
-                    }
-                    if let Some((id, reply)) = state.lyrics.pop_front() {
-                        state.timing = Some(id.clone());
-                        break Some(Job::Lyrics(id, reply));
-                    }
-                    if let Some(id) = state.queue.pop_front() {
-                        break Some(Job::Song(id));
-                    }
-                    let decision = idle_wait(engine.is_some(), state.release, state.keep_loaded);
-                    state.release = false;
-                    match decision {
-                        IdleWait::Unload => break None,
-                        IdleWait::UntilWoken => {
-                            state = wake
-                                .wait(state)
-                                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        }
-                        IdleWait::For(idle) => {
-                            let (guard, waited) = wake
-                                .wait_timeout(state, idle)
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            state = guard;
-                            if waited.timed_out()
-                                && state.queue.is_empty()
-                                && state.lyrics.is_empty()
-                            {
-                                break None;
-                            }
-                        }
-                    }
-                }
-            };
-            let Some(job) = next else {
-                // Idle: give the model's memory back to the computer.
-                // Forget it only once it has really exited: whoever waits for the
-                // engine to go (removing the models) relies on that.
-                if let Some(process) = engine.take() {
-                    process.shutdown(Duration::from_secs(10));
-                    self.forget_engine();
-                }
-                continue;
-            };
-            let id = match job {
-                Job::Song(id) => id,
-                Job::Lyrics(id, reply) => {
-                    let result = self.run_lyrics(&app, &id, &mut engine);
-                    self.0 .0.held().timing = None;
-                    // The one waiting may have gone (the video was cancelled).
-                    let _ = reply.send(result);
-                    continue;
-                }
-            };
-            let result = self.run_one(&app, &id, &mut engine);
-            let cancelled = {
-                let mut state = self.0 .0.held();
-                state.current = None;
-                state.cancel_id.take().is_some_and(|c| c == id)
-            };
-            self.update(&app, &id, true, |work| finish(work, &result, cancelled));
-        }
-    }
-
-    fn start_engine(
-        &self,
-        base: &Path,
-        resources: &Path,
-        model_root: &Path,
-    ) -> Result<EngineProcess, String> {
-        let script = engine::bridge_script().map_err(|e| e.to_string())?;
-        let python = engine::interpreter(resources);
-        let mut command = engine::bridge_command(&python, script.path());
-        // The downloaded GGUF files, which GROOVE's engine uses as they are.
-        command.env("YUE2_GROOVE_GGUF", model_root.join("gguf"));
-        command.stderr(Stdio::from(engine_log(base)?));
-        let process = EngineProcess::start(
-            command,
-            Some(script),
-            engine::PROTOCOL_VERSION,
-            ENGINE_START,
-        )?;
-        let mut state = self.0 .0.held();
-        state.input = Some(process.input.clone());
-        state.child = Some(process.child.clone());
-        Ok(process)
-    }
-
-    /// The engine process, started when it is not running.
-    fn running_engine<'a>(
-        &self,
-        app: &tauri::AppHandle,
-        base: &Path,
-        model_root: &Path,
-        engine: &'a mut Option<EngineProcess>,
-    ) -> Result<&'a EngineProcess, &'static str> {
-        if engine.as_ref().is_none_or(|e| !e.alive()) {
-            if let Some(old) = engine.take() {
-                old.kill();
-            }
-            let resources = engine::resources(app).map_err(|_| "engine_damaged")?;
-            *engine = Some(
-                self.start_engine(base, &resources, model_root)
-                    .map_err(|_| "engine_start")?,
-            );
-        }
-        Ok(engine.as_ref().expect("engine started"))
-    }
-
-    /// Time a finished song's lyrics with the engine (lyrics-timing.json in its folder).
-    fn run_lyrics(
-        &self,
-        app: &tauri::AppHandle,
-        id: &str,
-        engine: &mut Option<EngineProcess>,
-    ) -> Result<(), &'static str> {
-        let base = crate::data_dir(app).map_err(|_| "unknown")?;
-        let root = base.join("library");
-        let model_root = models::verified_root(app, &app.state::<models::ModelManager>())
-            .ok_or("models_unverified")?;
-        let _awake = KeepAwake::start();
-        let process = self.running_engine(app, &base, &model_root, engine)?;
-        process
-            .send(&lyrics_command(id, &model_root, &root))
-            .map_err(|_| "engine_stopped")?;
-        loop {
-            match process.next(ENGINE_WATCHDOG) {
-                Ok(Output::Event(event)) if concerns(&event, id) => match event.event.as_str() {
-                    "completed" => return Ok(()),
-                    "failed" | "cancelled" => {
-                        if event.reason.as_deref() == Some("models_damaged") {
-                            models::needs_checking(app);
-                        }
-                        return Err("lyrics_failed");
-                    }
-                    _ => continue,
-                },
-                Ok(Output::Event(_)) => continue,
-                Ok(Output::Closed) => {
-                    if let Some(old) = engine.take() {
-                        old.kill();
-                    }
-                    self.forget_engine();
-                    return Err("engine_stopped");
-                }
-                Err(_) => {
-                    if let Some(old) = engine.take() {
-                        old.kill();
-                    }
-                    self.forget_engine();
-                    return Err("engine_hang");
-                }
-            }
-        }
-    }
-
-    /// Queue a finished song's lyrics for timing; the answer arrives on the receiver.
-    pub fn time_lyrics(
-        &self,
-        app: &tauri::AppHandle,
-        id: &str,
-    ) -> mpsc::Receiver<Result<(), &'static str>> {
-        let (reply, answer) = mpsc::channel();
-        self.0 .0.held().lyrics.push_back((id.to_string(), reply));
-        self.ensure_worker(app);
-        self.0 .1.notify_all();
-        answer
-    }
-
-    fn run_one(
-        &self,
-        app: &tauri::AppHandle,
-        id: &str,
-        engine: &mut Option<EngineProcess>,
-    ) -> Result<(), &'static str> {
-        let base = crate::data_dir(app).map_err(|_| "unknown")?;
-        let root = base.join("library");
-        let model_root = models::verified_root(app, &app.state::<models::ModelManager>())
-            .ok_or("models_unverified")?;
-        // Looked at before the song list is held: finding the plan may look at the GPU.
-        let longest = crate::plan::current().ok().map(|p| p.max_song_seconds());
-        let (request, seed, expected) = {
-            let state = self.0 .0.held();
-            let work = state.works.iter().find(|w| w.id == id).ok_or("unknown")?;
-            if work.state != SongState::Queued {
-                return Ok(());
-            }
-            (
-                work.request.clone(),
-                work.seed.unwrap_or_else(new_seed),
-                expected_run_ms(&state.works, &work.request, longest),
-            )
-        };
-        self.update(app, id, true, |work| {
-            work.expected_ms = expected;
-            work.seed = Some(seed);
-            work.state = SongState::Running;
-            work.stage = Some("preparing".into());
-            work.started_ms = Some(now_ms());
-        });
-        let _awake = KeepAwake::start();
-        let process = self.running_engine(app, &base, &model_root, engine)?;
-        process
-            .send(&generate_command(id, &request, seed, &model_root, &root))
-            .map_err(|_| "engine_stopped")?;
-        let cancel_now = {
-            let mut state = self.0 .0.held();
-            state.current = Some(id.to_string());
-            state.cancel_id.as_deref() == Some(id)
-        };
-        if cancel_now {
-            self.request_cancel(id);
-        }
-        let folder = root.join(id);
-        loop {
-            match process.next(ENGINE_WATCHDOG) {
-                Ok(Output::Event(event)) if concerns(&event, id) => {
-                    let terminal =
-                        matches!(event.event.as_str(), "completed" | "cancelled" | "failed");
-                    self.update(app, id, event.event != "progress", |work| {
-                        apply_event(work, &event, &folder);
-                    });
-                    if event.reason.as_deref() == Some("models_damaged") {
-                        models::needs_checking(app);
-                    }
-                    if terminal {
-                        return Ok(());
-                    }
-                }
-                Ok(Output::Event(_)) => continue,
-                Ok(Output::Closed) => {
-                    if let Some(old) = engine.take() {
-                        old.kill();
-                    }
-                    self.forget_engine();
-                    return Err("engine_stopped");
-                }
-                Err(_) => {
-                    if let Some(old) = engine.take() {
-                        old.kill();
-                    }
-                    self.forget_engine();
-                    return Err("engine_hang");
-                }
-            }
-        }
-    }
-
-    fn request_cancel(&self, id: &str) {
-        let (input, child) = {
-            let mut state = self.0 .0.held();
-            state.cancel_id = Some(id.to_string());
-            if state.current.as_deref() != Some(id) {
-                return;
-            }
-            (state.input.clone(), state.child.clone())
-        };
-        if let Some(input) = input {
-            let _ = send_line(
-                &input,
-                &serde_json::json!({"operation": "cancel", "workId": id}),
-            );
-        }
-        // The engine stops at its next checkpoint; stop the process if it does not.
-        let service = self.clone();
-        let id = id.to_string();
-        std::thread::spawn(move || {
-            let started = std::time::Instant::now();
-            while started.elapsed() < CANCEL_GRACE {
-                if service.0 .0.held().current.as_deref() != Some(id.as_str()) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(250));
-            }
-            if let Some(child) = child {
-                crate::runner::kill_tree(&mut child.held());
-            }
-        });
+        let _ = delete_trashed(app, self, &expired);
     }
 }
+
+mod session;
 
 /// Whether an engine event is about the song `id`, which is the one in the engine now.
 /// A request the engine could not read comes back as a failure without its song: only
@@ -1143,11 +789,7 @@ impl SongService {
     pub fn unload_engine(&self) -> Result<(), String> {
         {
             let mut state = self.0 .0.held();
-            if state.current.is_some()
-                || !state.queue.is_empty()
-                || state.timing.is_some()
-                || !state.lyrics.is_empty()
-            {
+            if state.busy() {
                 return Err("Stop the songs being made first.".into());
             }
             if state.child.is_none() {
@@ -1214,6 +856,7 @@ pub async fn create_song(
     let mut request = request;
     request.title = request.title.trim().to_string();
     let work = Work {
+        revision: 0,
         format: crate::FormatVersion::CURRENT,
         id: new_id(),
         created_ms: now_ms(),
@@ -1238,10 +881,10 @@ pub async fn create_song(
     service.with_state(&app, |state| {
         state.works.insert(0, work.clone());
         state.queue.push_back(work.id.clone());
+        SongService::publish(&app, &work);
     })?;
     service.0 .1.notify_one();
     service.ensure_worker(&app);
-    SongService::publish(&app, &work);
     // Try again takes the place of the attempt that didn't finish, so failed rows don't
     // pile up. It goes to Aulo's Trash rather than away: its record (why it failed) stays
     // for the problem report until the Trash is emptied, and it can be restored.
@@ -1678,12 +1321,16 @@ fn delete_trashed(
         .into_iter()
         .filter(|id| trash::delete(root.join(id)).is_ok())
         .collect();
-    service.with_state(app, |state| -> Result<(), String> {
-        state.works.retain(|w| !deleted.contains(&w.id));
-        state.collections.forget_songs(&deleted);
-        state.collections.save(&root)
-    })??;
+    if deleted.is_empty() {
+        return Ok(deleted);
+    }
+    let saved = service.with_state(app, |state| state.forget_deleted(&root, &deleted))?;
+    // The files have already moved. Publish that fact even if the index failed.
+    let _ = app.emit("songs-removed", &deleted);
     SongService::publish_collections(app, service);
+    if saved.is_err() {
+        return Err("Songs were moved to the computer’s trash, but playlists couldn’t be saved. Check free space and reopen Aulo.".into());
+    }
     Ok(deleted)
 }
 
@@ -1692,7 +1339,10 @@ pub fn list_collections(
     app: tauri::AppHandle,
     service: tauri::State<SongService>,
 ) -> Result<Collections, String> {
-    service.with_state(&app, |state| state.collections.clone())
+    service.with_state(&app, |state| match &state.collection_error {
+        Some(error) => Err(error.clone()),
+        None => Ok(state.collections.clone()),
+    })?
 }
 
 /// Apply a change to workspaces or playlists, save it, and tell the interface.
@@ -1703,6 +1353,9 @@ fn change_collections<T>(
 ) -> Result<T, String> {
     let root = library_root(app)?;
     let result = service.with_state(app, |state| -> Result<T, String> {
+        if let Some(error) = &state.collection_error {
+            return Err(error.clone());
+        }
         let mut next = state.collections.clone();
         let value = f(&mut next)?;
         next.save(&root)?;
