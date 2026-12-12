@@ -89,15 +89,25 @@ export async function creationStatus(): Promise<CreationStatus> {
     };
   return invoke<CreationStatus>("creation_status");
 }
-export const listSongs = () =>
-  isTauri() ? invoke<Song[]>("list_songs") : Promise.resolve([] as Song[]);
+export async function listSongs(warn: (message: string) => void) {
+  if (!isTauri()) return [];
+  const snapshot = await invoke<{ songs: Song[]; warning: string | null }>(
+    "list_songs",
+  );
+  if (snapshot.warning) warn(snapshot.warning);
+  return snapshot.songs;
+}
 /** `retryOf` names a failed attempt that this song replaces (it moves to the Trash). */
 export const createSong = (
   request: SongRequest,
   workspace: string,
   retryOf?: string,
 ) =>
-  invoke<Song>("create_song", { request, workspace, retryOf: retryOf ?? null });
+  invoke<Song & { warning?: string | null }>("create_song", {
+    request,
+    workspace,
+    retryOf: retryOf ?? null,
+  });
 export const cancelSong = (id: string) => invoke<void>("cancel_song", { id });
 export const updateSong = (
   id: string,

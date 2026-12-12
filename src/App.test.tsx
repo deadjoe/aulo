@@ -229,6 +229,29 @@ describe("create panel", () => {
     expect(lyrics).toHaveValue("City lights\n\n[Verse]\nNeon");
   });
 
+  it("shows a failed Saved copy without losing the queued song", async () => {
+    vi.mocked(songs.creationStatus).mockResolvedValue({
+      ready: true,
+      blocker: "ready",
+      message: "Ready to create.",
+    });
+    const warning =
+      "Song accepted, but its text couldn’t be added to Saved. Check free space.";
+    vi.mocked(songs.createSong).mockResolvedValueOnce({
+      ...song({ state: "queued", duration: null, audioPath: null }),
+      warning,
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.type(screen.getByLabelText("Song description"), "lofi");
+    await user.type(screen.getByLabelText("Lyrics"), "Morning light");
+    await user.click(screen.getByRole("button", { name: "Create song" }));
+    expect(await screen.findByText(warning)).toBeVisible();
+    expect(
+      screen.getByRole("img", { name: "Waiting to start…" }),
+    ).toBeVisible();
+  });
+
   it("starts a song only when Aulo is ready", async () => {
     vi.mocked(songs.creationStatus).mockResolvedValue({
       ready: true,

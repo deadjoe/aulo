@@ -112,3 +112,23 @@ describe("ordering", () => {
     expect(result.current.songs).toEqual([]);
   });
 });
+
+it("keeps the latest playlist when a pre-deletion snapshot arrives late", async () => {
+  let resolve!: (c: songs.Collections) => void;
+  vi.mocked(songs.listCollections).mockReturnValueOnce(
+    new Promise((r) => (resolve = r)),
+  );
+  vi.mocked(songs.listSongs).mockResolvedValue([]);
+  const { result } = renderHook(() => useLibrary(true, () => {}));
+  const update = vi.mocked(songs.onCollectionsUpdated).mock.calls.at(-1)![0];
+  const snapshot = (songIds: string[]) => ({
+    ...songs.EMPTY_COLLECTIONS,
+    playlists: [{ id: "p", name: "list", createdMs: 0, songIds }],
+  });
+  act(() => {
+    result.current.remove(["a"]);
+    update(snapshot(["b"]));
+  });
+  await act(async () => resolve(snapshot(["a"])));
+  expect(result.current.collections.playlists[0].songIds).toEqual(["b"]);
+});

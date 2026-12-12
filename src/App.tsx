@@ -146,7 +146,7 @@ export default function App() {
     collections,
     start,
     remove,
-  } = useLibrary(explored, notify, (notice) => {
+  } = useLibrary(explored, warn, (notice) => {
     if (settings.notifyWhenDone) void notifyInBackground(notice);
   });
   // Songs in Aulo's Trash only appear in the Trash.
@@ -262,9 +262,10 @@ export default function App() {
     // A short, visible acknowledgement on the button, like a press.
     const settle = new Promise((resolve) => window.setTimeout(resolve, 700));
     try {
-      await start(request, saveToWorkspace.id);
+      const created = await start(request, saveToWorkspace.id);
       setOpenId(null);
-      if (saveToWorkspace.id !== workspace.id)
+      if (created.warning) warn(created.warning);
+      else if (saveToWorkspace.id !== workspace.id)
         notify(`Creating in ${saveToWorkspace.name}.`);
     } catch (error) {
       warn(problem(error, "This song could not be started."));
@@ -316,7 +317,10 @@ export default function App() {
   const actions: SongActions = {
     onAnotherVersion: (song) =>
       void start({ ...song.request }, song.workspace).then(
-        () => notify("A new version is on its way."),
+        (created) =>
+          created.warning
+            ? warn(created.warning)
+            : notify("A new version is on its way."),
         (error: unknown) =>
           warn(problem(error, "A new version could not be started.")),
       ),
@@ -430,7 +434,10 @@ export default function App() {
       void act(cancelSong(song.id), "This song could not be stopped."),
     // The new attempt takes the failed one's place; the failed one goes to the Trash.
     onRetry: (song: Song) =>
-      void start({ ...song.request }, song.workspace, song.id).catch(
+      void start({ ...song.request }, song.workspace, song.id).then(
+        (created) => {
+          if (created.warning) warn(created.warning);
+        },
         (error: unknown) =>
           warn(problem(error, "This song could not be started.")),
       ),

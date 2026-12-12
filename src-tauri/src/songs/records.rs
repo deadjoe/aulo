@@ -28,23 +28,59 @@ pub(super) fn write_record(root: &Path, work: &Work) -> Result<(), String> {
 }
 
 /// Read every work, reconciling anything a previous session left unfinished.
-pub fn load_library(root: &Path) -> Vec<Work> {
+pub(super) fn load_library(root: &Path) -> Result<LibrarySnapshot, String> {
     let mut works = Vec::new();
-    let Ok(entries) = fs::read_dir(root) else {
-        return works;
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !root.is_symlink() => {
+            return Ok(LibrarySnapshot::default())
+        }
+        Err(_) => {
+            return Err(
+                "Aulo couldn’t open your song library. Check folder access and reopen Aulo.".into(),
+            )
+        }
     };
-    for entry in entries.flatten() {
+    let mut unreadable = false;
+    let mut incompatible = false;
+    let mut unsaved = false;
+    for entry in entries {
+        let Ok(entry) = entry else {
+            unreadable = true;
+            continue;
+        };
         let name = entry.file_name().to_string_lossy().into_owned();
         if !valid_id(&name) {
             continue;
         }
         let Ok(bytes) = fs::read(entry.path().join(RECORD)) else {
+            unreadable = true;
             continue;
         };
-        let Ok(mut work) = serde_json::from_slice::<Work>(&bytes) else {
-            continue;
+        let mut work = match serde_json::from_slice::<Work>(&bytes) {
+            Ok(work) if work.format == crate::FormatVersion::CURRENT => work,
+            Ok(_) => {
+                incompatible = true;
+                continue;
+            }
+            Err(_) => {
+                // A future schema can also change required fields.
+                #[derive(Deserialize)]
+                struct Header {
+                    format: crate::FormatVersion,
+                }
+                if serde_json::from_slice::<Header>(&bytes)
+                    .is_ok_and(|h| h.format != crate::FormatVersion::CURRENT)
+                {
+                    incompatible = true;
+                } else {
+                    unreadable = true;
+                }
+                continue;
+            }
         };
-        if work.id != name || work.format != crate::FormatVersion::CURRENT {
+        if work.id != name {
+            unreadable = true;
             continue;
         }
         if work.active() {
@@ -64,7 +100,7 @@ pub fn load_library(root: &Path) -> Vec<Work> {
             }
             work.stage = None;
             work.progress = None;
-            let _ = write_record(root, &work);
+            unsaved |= write_record(root, &work).is_err();
         }
         if work.state == SongState::Completed {
             let audio = entry.path().join("audio.flac");
@@ -81,7 +117,22 @@ pub fn load_library(root: &Path) -> Vec<Work> {
         works.push(work);
     }
     works.sort_by_key(|w| std::cmp::Reverse(w.created_ms));
-    works
+    let mut issues = Vec::new();
+    if unreadable {
+        issues.push("Some songs couldn’t be read. Check folder access or restore a backup.");
+    }
+    if incompatible {
+        issues.push(
+            "Some songs need a different version of Aulo. Open them in a compatible version.",
+        );
+    }
+    if unsaved {
+        issues.push("Recovered song details couldn’t be saved. Check free space and reopen Aulo.");
+    }
+    Ok(LibrarySnapshot {
+        songs: works,
+        warning: (!issues.is_empty()).then(|| issues.join(" ")),
+    })
 }
 
 impl State {

@@ -34,6 +34,7 @@ impl EngineProcess {
         script: Option<tempfile::NamedTempFile>,
         protocol: u32,
         timeout: Duration,
+        cancelled: impl Fn() -> bool,
     ) -> Result<Self, String> {
         group(&mut command);
         let mut child = command
@@ -70,11 +71,24 @@ impl EngineProcess {
             events,
             _script: script,
         };
-        process.send(&serde_json::json!({"protocolVersion": protocol, "operation": "serve"}))?;
+        if let Err(error) =
+            process.send(&serde_json::json!({"protocolVersion": protocol, "operation": "serve"}))
+        {
+            process.kill();
+            return Err(error);
+        }
         let deadline = Instant::now() + timeout;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            match process.events.recv_timeout(left) {
+            if cancelled() || left.is_zero() {
+                process.kill();
+                return Err("The music engine could not start.".into());
+            }
+            match process
+                .events
+                .recv_timeout(left.min(Duration::from_millis(100)))
+            {
+                Err(RecvTimeoutError::Timeout) => continue,
                 Ok(Output::Event(event)) if event.event == "ready" => return Ok(process),
                 Ok(Output::Event(_)) => continue,
                 Ok(Output::Closed) | Err(_) => {

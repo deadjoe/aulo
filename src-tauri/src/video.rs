@@ -16,7 +16,7 @@ use std::{
     fs::File,
     io::{BufWriter, Write},
     path::PathBuf,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     thread::JoinHandle,
 };
 use tauri::Manager;
@@ -37,12 +37,13 @@ struct Job {
     width: u16,
     height: u16,
     frames: usize,
-    _scratch: tempfile::TempDir,
     media: BufWriter<File>,
     media_path: PathBuf,
     written: u64,
     samples: Vec<VideoSample>,
     audio: Option<JoinHandle<Result<AudioTrack, String>>>,
+    // Close media before removing its directory. AAC may outlive cancellation.
+    _scratch: Arc<tempfile::TempDir>,
 }
 
 #[derive(Default)]
@@ -184,16 +185,16 @@ pub async fn start_video(
         return Ok(None);
     };
     let cover = saved_cover(&app, &service, &id);
-    let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let scratch = Arc::new(tempfile::tempdir().map_err(|e| e.to_string())?);
     let media_path = scratch.path().join("video.h264");
     let media = BufWriter::new(File::create(&media_path).map_err(|e| e.to_string())?);
-    let place = scratch.path().to_path_buf();
+    let place = scratch.clone();
     let flac = source.clone();
     let (motion, audio) = tauri::async_runtime::spawn_blocking(move || {
         let pcm = crate::audio::decode_flac(&flac)?;
         let motion = motion(&pcm, FPS);
         // The sound is compressed in the background while the picture is drawn.
-        let audio = std::thread::spawn(move || aac::encode(&pcm, &flac, &place));
+        let audio = std::thread::spawn(move || aac::encode(&pcm, &flac, place.path()));
         Ok::<_, String>((motion, audio))
     })
     .await
