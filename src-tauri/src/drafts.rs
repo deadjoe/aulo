@@ -103,10 +103,10 @@ impl SavedFile {
 }
 
 fn load(base: &Path) -> Result<SavedFile, String> {
-    crate::storage::read(&base.join(FILE))
+    crate::storage::read(&base.join(FILE), crate::storage::Kind::Saved)
 }
 fn save(base: &Path, saved: &SavedFile) -> Result<(), String> {
-    crate::storage::save(&base.join(FILE), saved)
+    crate::storage::save(&base.join(FILE), saved, crate::storage::Kind::Saved)
 }
 
 #[derive(Default)]
@@ -272,10 +272,10 @@ mod tests {
         assert!(!loaded.forget(Kind::Lyrics, "id1"));
         assert_eq!(loaded.lyrics.len(), 0);
         fs::write(dir.path().join(FILE), b"{broken").unwrap();
-        assert!(load(dir.path()).is_err());
+        assert_eq!(load(dir.path()).unwrap(), SavedFile::default());
     }
     #[test]
-    fn damaged_or_newer_data_survives_repeated_automatic_saves() {
+    fn damaged_or_newer_data_is_kept_aside_and_saving_works_again() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
         let mut cached = load(dir.path()).unwrap();
@@ -287,11 +287,19 @@ mod tests {
             r#"{"format":2,"future":"original"}"#,
         ] {
             fs::write(&path, bytes).unwrap();
-            assert!(load(dir.path()).is_err());
+            assert_eq!(load(dir.path()).unwrap(), SavedFile::default());
             for _ in 0..2 {
-                assert!(save(dir.path(), &cached).is_err());
-                assert_eq!(fs::read_to_string(&path).unwrap(), bytes);
+                save(dir.path(), &cached).unwrap();
+                assert_eq!(load(dir.path()).unwrap(), cached);
             }
+            // The original stays, byte for byte, beside the new file.
+            let kept = fs::read_dir(dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p != &path)
+                .filter(|p| fs::read_to_string(p).is_ok_and(|text| text == bytes))
+                .count();
+            assert_eq!(kept, 1, "{bytes}");
         }
     }
 }

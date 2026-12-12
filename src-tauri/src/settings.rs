@@ -90,21 +90,20 @@ impl Settings {
     }
 }
 
+/// The saved settings. A file Aulo can't use is set aside (see storage); a choice
+/// Settings no longer offers goes back to its default, and the rest is kept.
 pub fn load(base: &Path) -> Settings {
-    crate::storage::read::<Settings>(&base.join(FILE))
-        .ok()
-        .filter(Settings::valid)
-        .unwrap_or_default()
+    let mut settings =
+        crate::storage::read::<Settings>(&base.join(FILE), crate::storage::Kind::Settings)
+            .unwrap_or_default();
+    if !settings.valid() {
+        settings.empty_trash_after_days = Settings::default().empty_trash_after_days;
+    }
+    settings
 }
 
 pub fn save(base: &Path, settings: &Settings) -> Result<(), String> {
-    let existing: Settings = crate::storage::read(&base.join(FILE))?;
-    if !existing.valid() {
-        return Err(
-            "Your earlier settings couldn’t be read. Restore your settings and reopen Aulo.".into(),
-        );
-    }
-    crate::storage::save(&base.join(FILE), settings)
+    crate::storage::save(&base.join(FILE), settings, crate::storage::Kind::Settings)
 }
 
 /// The current settings, read once and kept in memory.
@@ -168,12 +167,34 @@ mod tests {
         assert!(!defaults.cover_titles);
         assert!(!defaults.video_lyrics);
         assert_eq!(defaults.lyrics_style, LyricsStyle::Focus);
+        // A damaged file is kept aside, and settings can be changed again.
         fs::write(dir.path().join(FILE), b"{not json").unwrap();
         assert_eq!(load(dir.path()), Settings::default());
-        assert!(save(dir.path(), &defaults).is_err());
-        // A value Settings never offers is not trusted.
-        fs::write(dir.path().join(FILE), br#"{"emptyTrashAfterDays":1}"#).unwrap();
-        assert_eq!(load(dir.path()), Settings::default());
+        let chosen = Settings {
+            cover_titles: true,
+            ..Settings::default()
+        };
+        save(dir.path(), &chosen).unwrap();
+        assert_eq!(load(dir.path()), chosen);
+        let kept: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p != &dir.path().join(FILE))
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(fs::read(&kept[0]).unwrap(), b"{not json");
+        // A value Settings never offers goes back to its default; the rest stays,
+        // and saving still works.
+        fs::write(
+            dir.path().join(FILE),
+            br#"{"emptyTrashAfterDays":1,"coverTitles":true}"#,
+        )
+        .unwrap();
+        let loaded = load(dir.path());
+        assert_eq!(loaded.empty_trash_after_days, None);
+        assert!(loaded.cover_titles);
+        save(dir.path(), &defaults).unwrap();
+        assert_eq!(load(dir.path()), defaults);
     }
 
     #[test]
