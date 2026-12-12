@@ -64,4 +64,34 @@ describe("notices about data Aulo set aside", () => {
     await settle();
     expect(native.listener).toBeNull();
   });
+
+  it("shows a notice once when the window remounts while it is being taken", async () => {
+    native.waiting = ["Aulo couldn’t read your settings."];
+    const first = vi.fn();
+    const second = vi.fn();
+    // React StrictMode: mount, unmount and mount again before anything resolves.
+    onDataNotices(first)();
+    const stop = onDataNotices(second);
+    await settle();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledExactlyOnceWith(
+      "Aulo couldn’t read your settings.",
+    );
+    stop();
+  });
+
+  it("keeps a notice taken after every listener stopped for the next one", async () => {
+    native.waiting = ["Aulo couldn’t read your saved lyrics and styles."];
+    const gone = vi.fn();
+    onDataNotices(gone)();
+    await settle();
+    expect(gone).not.toHaveBeenCalled();
+    const next = vi.fn();
+    const stop = onDataNotices(next);
+    await settle();
+    expect(next).toHaveBeenCalledExactlyOnceWith(
+      "Aulo couldn’t read your saved lyrics and styles.",
+    );
+    stop();
+  });
 });

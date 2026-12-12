@@ -59,22 +59,38 @@ export function onSongsRemoved(handler: (ids: string[]) => void) {
   return () => void stop.then((unlisten) => unlisten());
 }
 
+/** Notices taken by a listener that had already stopped, kept for the next one. */
+const undelivered: string[] = [];
+/** The listener that shows notices now, if any. */
+let showing: ((texts: string[]) => void) | null = null;
+
 /**
  * Files Aulo couldn't use and set aside (each told once). Listens first, then takes
- * what is already waiting, so a notice raised in between is never missed.
+ * what is already waiting, so a notice raised in between is never missed. Taking
+ * empties Aulo's queue, so a notice that arrives after its listener has stopped
+ * (a window remounting) is kept here for the next listener.
  */
 export function onDataNotices(handler: (text: string) => void) {
   if (!isTauri()) return () => {};
   let active = true;
+  const deliver = (texts: string[]) => {
+    if (!active) {
+      // Taken too late for this listener: hand it to the current one, or keep it.
+      if (showing && showing !== deliver) showing(texts);
+      else undelivered.push(...texts);
+      return;
+    }
+    const all = [...undelivered.splice(0), ...texts];
+    if (all.length > 0) handler(all.join(" "));
+  };
+  showing = deliver;
   const take = () =>
-    invoke<string[]>("take_data_notices").then(
-      (texts) => active && texts.length > 0 && handler(texts.join(" ")),
-      () => undefined,
-    );
+    invoke<string[]>("take_data_notices").then(deliver, () => undefined);
   const stop = listen("data-notices", () => void take());
   void stop.then(take, () => undefined);
   return () => {
     active = false;
+    if (showing === deliver) showing = null;
     void stop.then((unlisten) => unlisten());
   };
 }
