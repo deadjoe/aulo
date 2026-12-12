@@ -82,10 +82,11 @@ impl Collections {
     }
 
     pub fn load(root: &Path) -> Result<Self, String> {
-        crate::storage::read::<Self>(&root.join(FILE)).map(Self::normalized)
+        crate::storage::read::<Self>(&root.join(FILE), crate::storage::Kind::Collections)
+            .map(Self::normalized)
     }
     pub fn save(&self, root: &Path) -> Result<(), String> {
-        crate::storage::save(&root.join(FILE), self)
+        crate::storage::save(&root.join(FILE), self, crate::storage::Kind::Collections)
     }
 
     pub fn has_workspace(&self, id: &str) -> bool {
@@ -300,11 +301,20 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_is_not_an_empty_collection() {
+    fn a_damaged_file_is_kept_aside_and_workspaces_work_again() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(FILE), b"{broken").unwrap();
-        assert!(Collections::load(dir.path()).is_err());
-        assert!(Collections::default().save(dir.path()).is_err());
-        assert_eq!(fs::read(dir.path().join(FILE)).unwrap(), b"{broken");
+        let loaded = Collections::load(dir.path()).unwrap();
+        assert_eq!(loaded.workspaces.len(), 1);
+        assert_eq!(loaded.workspaces[0].id, DEFAULT_WORKSPACE);
+        loaded.save(dir.path()).unwrap();
+        assert_eq!(Collections::load(dir.path()).unwrap(), loaded);
+        let kept: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p != &dir.path().join(FILE))
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(fs::read(&kept[0]).unwrap(), b"{broken");
     }
 }

@@ -59,6 +59,26 @@ export function onSongsRemoved(handler: (ids: string[]) => void) {
   return () => void stop.then((unlisten) => unlisten());
 }
 
+/**
+ * Files Aulo couldn't use and set aside (each told once). Listens first, then takes
+ * what is already waiting, so a notice raised in between is never missed.
+ */
+export function onDataNotices(handler: (text: string) => void) {
+  if (!isTauri()) return () => {};
+  let active = true;
+  const take = () =>
+    invoke<string[]>("take_data_notices").then(
+      (texts) => active && texts.length > 0 && handler(texts.join(" ")),
+      () => undefined,
+    );
+  const stop = listen("data-notices", () => void take());
+  void stop.then(take, () => undefined);
+  return () => {
+    active = false;
+    void stop.then((unlisten) => unlisten());
+  };
+}
+
 /** Sizes people read: "1.2 GB", "340 MB". */
 export function formatSize(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;

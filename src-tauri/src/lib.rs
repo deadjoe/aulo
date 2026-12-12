@@ -419,6 +419,7 @@ pub fn run() {
             songs::reveal_export,
             share::share_song,
             settings::get_settings,
+            storage::take_data_notices,
             drafts::list_saved,
             drafts::save_text,
             drafts::delete_saved,
@@ -430,6 +431,7 @@ pub fn run() {
             support::save_report
         ])
         .setup(|app| {
+            storage::attach(app.handle());
             #[cfg(target_os = "macos")]
             install_place::check(app.handle());
             // A download the last run did not finish continues by itself. Off the main

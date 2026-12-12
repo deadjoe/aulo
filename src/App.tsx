@@ -37,6 +37,7 @@ import {
 import { useLibrary, useMessage } from "./lib/useLibrary";
 import {
   DEFAULT_SETTINGS,
+  onDataNotices,
   getSettings,
   notifyInBackground,
   prepareNotifications,
@@ -141,6 +142,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [explored]);
   const { message, tone, action, notify, warn, dismiss } = useMessage();
+  useEffect(() => onDataNotices(warn), [warn]);
   const {
     songs: allSongs,
     collections,
