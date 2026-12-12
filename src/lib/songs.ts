@@ -18,6 +18,7 @@ export type SongState =
 export type Stage =
   "preparing" | "writing" | "performing" | "rendering" | "mixing" | "saving";
 export interface Song {
+  revision?: number;
   id: string;
   createdMs: number;
   request: SongRequest;

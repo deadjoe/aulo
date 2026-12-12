@@ -9,6 +9,7 @@ vi.mock("./songs", async (importOriginal) => {
   const actual = await importOriginal<typeof songs>();
   return {
     ...actual,
+    createSong: vi.fn(),
     listSongs: vi.fn(),
     listCollections: vi.fn().mockResolvedValue(actual.EMPTY_COLLECTIONS),
     onSongUpdated: vi.fn((handler: (song: songs.Song) => void) => {
@@ -76,5 +77,38 @@ describe("useLibrary", () => {
     await waitFor(() =>
       expect(result.current.songs[0]?.state).toBe("completed"),
     );
+  });
+});
+
+describe("ordering", () => {
+  it("late command response must not undo failure", async () => {
+    vi.mocked(songs.listSongs).mockResolvedValue([]);
+    let resolve!: (s: songs.Song) => void;
+    vi.mocked(songs.createSong).mockReturnValueOnce(
+      new Promise((r) => (resolve = r)),
+    );
+    const { result } = renderHook(() => useLibrary(true, () => {}));
+    await act(async () => {});
+    const pending = result.current.start(song("queued").request, "default");
+    act(() => updates.at(-1)!(song("failed")));
+    await act(async () => {
+      resolve(song("queued"));
+      await pending;
+    });
+    expect(result.current.songs[0].state).toBe("failed");
+  });
+
+  it("rejects older events and a snapshot preceding permanent deletion", async () => {
+    let resolve!: (s: songs.Song[]) => void;
+    vi.mocked(songs.listSongs).mockReturnValueOnce(
+      new Promise((r) => (resolve = r)),
+    );
+    const { result } = renderHook(() => useLibrary(true, () => {}));
+    act(() => updates.at(-1)!({ ...song("completed"), revision: 4 }));
+    act(() => updates.at(-1)!({ ...song("running"), revision: 3 }));
+    expect(result.current.songs[0].state).toBe("completed");
+    act(() => result.current.remove(["a"]));
+    await act(async () => resolve([song("running")]));
+    expect(result.current.songs).toEqual([]);
   });
 });

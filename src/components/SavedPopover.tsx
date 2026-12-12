@@ -45,6 +45,7 @@ export default function SavedPopover({
 }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Saved[] | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
   const [confirming, setConfirming] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -58,9 +59,11 @@ export default function SavedPopover({
       return;
     }
     let active = true;
+    setLoadError("");
+    setItems(null);
     listSaved(kind).then(
       (list) => active && setItems(list),
-      () => active && setItems([]),
+      (error) => active && setLoadError(String(error)),
     );
     const close = (e: MouseEvent | KeyboardEvent) => {
       if (
@@ -131,7 +134,11 @@ export default function SavedPopover({
             )}
           </label>
           <div className="saved-list">
-            {items === null ? null : shown.length === 0 ? (
+            {loadError ? (
+              <p className="saved-empty" role="alert">
+                {loadError}
+              </p>
+            ) : items === null ? null : shown.length === 0 ? (
               <p className="saved-empty">
                 {term ? "Nothing matches that search." : labels.empty}
               </p>

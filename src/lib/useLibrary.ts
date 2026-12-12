@@ -16,6 +16,7 @@ import { finishedNotice, onSongsRemoved } from "./settings";
 export function upsert(list: Song[], song: Song): Song[] {
   const index = list.findIndex((s) => s.id === song.id);
   if (index < 0) return [song, ...list];
+  if ((list[index].revision ?? 0) > (song.revision ?? 0)) return list;
   const next = [...list];
   next[index] = song;
   return next;
@@ -45,6 +46,12 @@ export function useLibrary(
   const notified = useRef(new Set<string>());
   const [collections, setCollections] =
     useState<Collections>(EMPTY_COLLECTIONS);
+  // Deleted ids are never reused. A delayed snapshot must not resurrect them.
+  const removed = useRef(new Set<string>());
+  const remove = useCallback((ids: string[]) => {
+    for (const id of ids) removed.current.add(id);
+    setSongs((list) => list.filter((song) => !removed.current.has(song.id)));
+  }, []);
   // Updates received since the current load began, oldest first.
   const arrived = useRef<Song[] | null>(null);
   useEffect(() => {
@@ -56,9 +63,10 @@ export function useLibrary(
     const stopCollections = onCollectionsUpdated(setCollections);
     listCollections().then(
       (c) => active && setCollections(c),
-      () => undefined,
+      (error) => active && onError(String(error)),
     );
     const stop = onSongUpdated((song) => {
+      if (!active || removed.current.has(song.id)) return;
       const notice = finishedNotice(
         current.current.find((s) => s.id === song.id),
         song,
@@ -75,15 +83,20 @@ export function useLibrary(
         if (!active) return;
         loading = false;
         arrived.current = null;
-        setSongs(mergeLoaded(loaded, received));
+        setSongs(
+          mergeLoaded(loaded, received).filter(
+            (song) => !removed.current.has(song.id),
+          ),
+        );
       },
-      () =>
-        active &&
-        onError("Your songs couldn’t be loaded. Reopen Aulo to try again."),
+      () => {
+        if (!active) return;
+        loading = false;
+        arrived.current = null;
+        onError("Your songs couldn’t be loaded. Reopen Aulo to try again.");
+      },
     );
-    const stopRemoved = onSongsRemoved((ids) =>
-      setSongs((list) => list.filter((s) => !ids.includes(s.id))),
-    );
+    const stopRemoved = onSongsRemoved(remove);
     return () => {
       active = false;
       arrived.current = null;
@@ -92,20 +105,20 @@ export function useLibrary(
       stopCollections();
     };
     // onError is only a notification sink, so it does not restart the subscription.
-  }, [enabled]);
+  }, [enabled, remove]);
 
   const start = useCallback(
     async (request: SongRequest, workspace: string, retryOf?: string) => {
       const song = await createSong(request, workspace, retryOf);
-      arrived.current?.push(song);
-      setSongs((list) => upsert(list, song));
+      if (removed.current.has(song.id)) return song;
+      const received = arrived.current;
+      if (received && !received.some((s) => s.id === song.id))
+        received.push(song);
+      setSongs((list) =>
+        list.some((s) => s.id === song.id) ? list : [song, ...list],
+      );
       return song;
     },
-    [],
-  );
-  const remove = useCallback(
-    (ids: string[]) =>
-      setSongs((list) => list.filter((s) => !ids.includes(s.id))),
     [],
   );
   return { songs, collections, start, remove };

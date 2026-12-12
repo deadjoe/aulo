@@ -1,11 +1,7 @@
 //! Settings › Storage and Settings › Help: how much space Aulo uses, and a problem
 //! report a person can save and send. Nothing here leaves the computer by itself.
 
-use std::{
-    fs,
-    io::{Read, Seek, SeekFrom},
-    path::Path,
-};
+use std::{fs, path::Path};
 
 use serde::Serialize;
 use tauri::Manager;
@@ -81,51 +77,8 @@ pub async fn storage_usage(
     .map_err(|e| e.to_string())
 }
 
-/// The last `limit` bytes of a log, starting at a whole line.
-fn log_tail(path: &Path, limit: u64) -> String {
-    let Ok(mut file) = fs::File::open(path) else {
-        return "(no engine log yet)".into();
-    };
-    let length = file.metadata().map_or(0, |m| m.len());
-    let start = length.saturating_sub(limit);
-    let mut bytes = Vec::new();
-    if file.seek(SeekFrom::Start(start)).is_err() || file.read_to_end(&mut bytes).is_err() {
-        return "(the engine log could not be read)".into();
-    }
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    match (start > 0, text.find('\n')) {
-        (true, Some(cut)) => text[cut + 1..].to_string(),
-        _ => text,
-    }
-}
-
-/// Remove anything a person wrote from text that may have picked it up: every line
-/// of their lyrics, styles and titles that is long enough to be recognisable.
-pub fn redact(text: &str, works: &[Work]) -> String {
-    let mut words: Vec<&str> = works
-        .iter()
-        .flat_map(|w| {
-            [&w.request.lyrics, &w.request.style, &w.request.title]
-                .into_iter()
-                .flat_map(|field| field.lines())
-        })
-        .map(str::trim)
-        .filter(|line| line.chars().count() >= 4)
-        .collect();
-    // Longest first, so a line is removed whole before any part of it.
-    words.sort_by_key(|w| std::cmp::Reverse(w.len()));
-    words.dedup();
-    let mut out = text.to_string();
-    for word in words {
-        if out.contains(word) {
-            out = out.replace(word, "[removed]");
-        }
-    }
-    out
-}
-
 /// Replace the person's home folder, and their account name where it is part of a
-/// path, wherever they appear: paths in the report and the log say who the person is.
+/// path, wherever they appear: paths in the report say who the person is.
 pub fn without_identity(text: &str, home: Option<&str>, user: Option<&str>) -> String {
     let mut out = text.to_string();
     if let Some(home) = home.filter(|h| h.len() > 1) {
@@ -264,7 +217,7 @@ pub struct Section {
     pub lines: Vec<(String, String)>,
 }
 
-pub fn report_text(saved_ms: u64, sections: &[Section], log: &str) -> String {
+pub fn report_text(saved_ms: u64, sections: &[Section]) -> String {
     let mut out = format!(
         "Aulo problem report\n\
          Saved {}. It has none of your songs, lyrics, styles, titles or your name.\n\
@@ -284,11 +237,6 @@ pub fn report_text(saved_ms: u64, sections: &[Section], log: &str) -> String {
             out.push_str(&format!("{label}:{} {value}\n", " ".repeat(pad)));
         }
     }
-    out.push_str("\n== Recent music engine messages\n");
-    out.push_str(log);
-    if !log.ends_with('\n') {
-        out.push('\n');
-    }
     out
 }
 
@@ -296,7 +244,7 @@ fn gb(value: f64) -> String {
     format!("{value:.0} GB")
 }
 
-/// Everything the problem report says above the engine log.
+/// Only structured diagnostics belong here. Raw engine output can contain user content.
 pub struct ReportInputs {
     pub version: String,
     pub base: std::path::PathBuf,
@@ -526,10 +474,6 @@ pub async fn save_report(
             models,
             works: works.clone(),
         });
-        let log = redact(
-            &log_tail(&base.join("logs").join("engine.log"), 64 * 1024),
-            &works,
-        );
         let home = std::env::var("HOME")
             .or_else(|_| std::env::var("USERPROFILE"))
             .ok();
@@ -537,7 +481,7 @@ pub async fn save_report(
             .or_else(|_| std::env::var("USERNAME"))
             .ok();
         let text = without_identity(
-            &report_text(now_ms(), &sections, &log),
+            &report_text(now_ms(), &sections),
             home.as_deref(),
             user.as_deref(),
         );
@@ -663,27 +607,10 @@ mod tests {
                     ("Free disk space".into(), "9 GB".into()),
                 ],
             }],
-            "no log",
         );
         assert!(text.starts_with("Aulo problem report\nSaved 1970-01-01 00:00 UTC."));
         assert!(text.contains("\n== Computer\nSystem:          macOS\nFree disk space: 9 GB\n"));
-        assert!(text.ends_with("== Recent music engine messages\nno log\n"));
-    }
-
-    #[test]
-    fn reports_never_carry_what_people_wrote() {
-        let works = [work(
-            "0123456789abcdef0123456789abcdef",
-            false,
-            "[Verse]\nCity lights are calling me\nOh",
-        )];
-        let log = "prompt: dreamy synth pop, female vocal\nlyric City lights are calling me here\nOh no\nTraceback: CUDA error\n";
-        let clean = redact(log, &works);
-        assert!(!clean.contains("City lights"));
-        assert!(!clean.contains("dreamy synth pop"));
-        assert!(clean.contains("Traceback: CUDA error"));
-        // Very short lines are too common to mean anything and are left alone.
-        assert!(clean.contains("Oh no"));
+        assert!(!text.contains("Recent music engine messages"));
     }
 
     /// AULO_LIVE_DATA="$HOME/Library/Application Support/studio.aulo.desktop" cargo test live_report -- --ignored
@@ -701,50 +628,11 @@ mod tests {
         let usage = library_usage(&base.join("library"), &works);
         assert_eq!((usage.songs + usage.trash) as usize, works.len());
         assert!(usage.songs_bytes > 0);
-        let log = redact(
-            &log_tail(&base.join("logs").join("engine.log"), 64 * 1024),
-            &works,
-        );
-        for work in &works {
-            for line in work
-                .request
-                .lyrics
-                .lines()
-                .chain(work.request.style.lines())
-            {
-                let line = line.trim();
-                if line.chars().count() >= 4 {
-                    assert!(!log.contains(line), "a written line survived");
-                }
-            }
-        }
-        println!(
-            "{} songs, {} bytes, log {} bytes",
-            works.len(),
-            usage.songs_bytes,
-            log.len()
-        );
-    }
-
-    #[test]
-    fn the_log_tail_starts_on_a_whole_line() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("engine.log");
-        fs::write(&path, "first line\nsecond line\nthird line\n").unwrap();
-        assert_eq!(log_tail(&path, 15), "third line\n");
-        assert_eq!(
-            log_tail(&path, 1000),
-            "first line\nsecond line\nthird line\n"
-        );
-        assert_eq!(
-            log_tail(&dir.path().join("none"), 10),
-            "(no engine log yet)"
-        );
     }
 
     #[test]
     fn the_report_says_what_it_leaves_out() {
-        let text = report_text(0, &[], "ok");
+        let text = report_text(0, &[]);
         assert!(text.contains("It has none of your songs, lyrics, styles, titles or your name."));
     }
 
@@ -788,7 +676,7 @@ mod tests {
             works: vec![failed],
         });
         let text = without_identity(
-            &report_text(0, &sections, "log"),
+            &report_text(0, &sections),
             Some(r"C:\Users\张三"),
             Some("张三"),
         );
