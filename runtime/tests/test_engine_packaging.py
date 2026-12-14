@@ -21,7 +21,7 @@ class PackagingTests(unittest.TestCase):
                     "yue2_groove/lyric_timing.py", "yue2_groove/examples/melody.abc",
                     "yue2_groove/vendor/instrumental/LICENSE",
                     "yue2_groove/vendor/instrumental/abc_tools.py",
-                    "yue2_groove-1.0.18.dist-info/licenses/LICENSE"]
+                    "yue2_groove-1.0.20.dist-info/licenses/LICENSE"]
             remove = ["torch/bin/protoc", "torch/bin/protoc-3.21.12.0",
                       "torch/bin/protoc.exe", "torch/include/unused.h",
                       "yue2_groove/webui/layout.py", "yue2_groove/static/abcjs-basic-min.js"]
