@@ -75,8 +75,8 @@ fn marketed(gib: f64) -> u32 {
 /// - Mac with Apple silicon, 16 GB or more: GGUF on Metal. On an M1 Max it wrote 24
 ///   full songs 2.2× faster per second of music than PyTorch on MPS, and a blind
 ///   listen of the pairs found no loss. Lyric timing runs in PyTorch on the GGUF
-///   file's own AR layers (GROOVE's `gguf_lyric_model`, peaking near 8 GB), so it is
-///   offered from 24 GB, where it was measured; 16–23 GB Macs have not been.
+///   file's own AR layers (GROOVE's `gguf_lyric_model`): under a 16 GB Mac's MPS
+///   limit (8.53 GiB, simulated) it timed a six-minute song with 3.7 GiB on the GPU.
 /// - Mac with Apple silicon, less than 16 GB: not supported. An 8 GB Mac's Metal limit
 ///   (about 5.33 GiB) leaves about 0.1 GiB above the GGUF engine's measured 5.24 GiB with
 ///   the small context, before macOS and Aulo itself take their share.
@@ -85,10 +85,10 @@ fn marketed(gib: f64) -> u32 {
 pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
     match (h.platform.as_str(), h.arch.as_str()) {
         ("macos", "aarch64") => match marketed(h.memory_gi_b) {
-            memory @ 16.. => Ok(Plan {
+            16.. => Ok(Plan {
                 engine: Engine::Gguf,
                 context_cap: None,
-                lyric_timing: memory >= 24,
+                lyric_timing: true,
             }),
             _ => Err(SMALL_MAC),
         },
@@ -302,19 +302,15 @@ mod tests {
     };
 
     #[test]
-    fn macs_with_24_gb_or_more_use_gguf_and_time_lyrics() {
-        assert_eq!(plan(&mac(64.0)), Ok(MAC));
-        assert_eq!(plan(&mac(32.0)), Ok(MAC));
-        // A 24 GB Mac reports a little under 24 GiB and still counts as 24.
-        assert_eq!(plan(&mac(23.6)), Ok(MAC));
+    fn macs_with_16_gb_or_more_use_gguf_and_time_lyrics() {
+        // A 16 GB Mac reports a little under 16 GiB and still counts as 16.
+        for memory in [15.6, 16.0, 18.0, 22.4, 23.6, 32.0, 64.0] {
+            assert_eq!(plan(&mac(memory)), Ok(MAC), "{memory}");
+        }
     }
 
     #[test]
-    fn macs_with_16_to_23_gb_use_gguf_and_smaller_ones_are_not_supported() {
-        // Lyric timing was measured only from 24 GB.
-        for memory in [15.6, 16.0, 18.0, 22.4] {
-            assert_eq!(plan(&mac(memory)), Ok(GGUF), "{memory}");
-        }
+    fn macs_with_less_than_16_gb_are_not_supported() {
         // 8 GB Macs leave almost no room for the engine: told before any download.
         for memory in [4.0, 7.6, 8.0, 12.0] {
             assert_eq!(plan(&mac(memory)), Err(SMALL_MAC), "{memory}");

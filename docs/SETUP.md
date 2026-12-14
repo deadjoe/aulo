@@ -51,6 +51,6 @@ The model license is shown as CC BY-NC 4.0 (non-commercial), with a fixed offici
 
 ## Initial hardware targets
 
-Targets: Apple Silicon with 16 GB of memory or more (the GGUF engine; lyrics in videos from 24 GB; 8 GB Macs are not supported), and x86-64 Windows with an NVIDIA RTX 20 series or newer GPU of at least 8 GB and a current driver (GGUF engine only). These do not guarantee performance or compatibility. No AMD, Intel GPU, CPU-only, Intel Mac, or Windows ARM support is promised.
+Targets: Apple Silicon with 16 GB of memory or more (the GGUF engine, with lyrics in videos; 8 GB Macs are not supported), and x86-64 Windows with an NVIDIA RTX 20 series or newer GPU of at least 8 GB and a current driver (GGUF engine only). These do not guarantee performance or compatibility. No AMD, Intel GPU, CPU-only, Intel Mac, or Windows ARM support is promised.
 
 Only a computer the engine plan accepts is offered the music models, and only the set its engine runs. Creating needs verified models and a ready engine. Runtime choices belong to the native plan and the engine, never to settings people see.
