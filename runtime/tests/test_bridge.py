@@ -396,17 +396,37 @@ class BridgeTests(unittest.TestCase):
             self.assertIn({"stage": "lyrics"}, [c.kwargs for c in report.call_args_list])
             self.assertFalse((work / "pending.json").exists())
 
-    def test_lyrics_need_a_finished_song_and_the_pytorch_engine(self):
+    def test_lyrics_are_timed_with_the_gguf_engine_too(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "YuE2-3B").mkdir()
+            (root / "YuE2-Vae").mkdir()
+            work = root / "works" / WORK_ID
+            work.mkdir(parents=True)
+            for name in ("prefix.npy", "semantic.npy"):
+                (work / name).write_bytes(b"test fixture")
+            adapter, gguf, _, modules = self.fake_engine()
+            gguf.GgufPipeline.open.return_value = "gguf pipeline"
+            timing = Mock(FILE="lyrics-timing.json")
+            timing.compute.return_value = [{"text": "a line"}] * 2
+            modules["yue2_groove"].lyric_timing = timing
+            with patch.dict(sys.modules, modules):
+                engine = bridge.Engine({"device": "mps", "backend": "gguf"})
+                result = engine.lyrics(self.lyrics_request(directory), Mock(), lambda: False)
+            self.assertEqual(result, {"lyrics": "lyrics-timing.json", "lines": 2})
+            self.assertEqual(timing.compute.call_args.args, ("gguf pipeline", work))
+            adapter.load_pipeline.assert_not_called()
+
+    def test_lyrics_need_a_finished_song_with_either_engine(self):
         with tempfile.TemporaryDirectory() as directory:
             adapter, _, _, modules = self.fake_engine()
             modules["yue2_groove"].lyric_timing = Mock()
             with patch.dict(sys.modules, modules):
-                with self.assertRaises(FileNotFoundError):
-                    bridge.Engine({"device": "mps", "backend": "torch"}).lyrics(
-                        self.lyrics_request(directory), Mock(), lambda: False)
-                with self.assertRaises(NotImplementedError):
-                    bridge.Engine({"device": "cuda", "backend": "gguf"}).lyrics(
-                        self.lyrics_request(directory), Mock(), lambda: False)
+                for runtime in ({"device": "mps", "backend": "torch"},
+                                {"device": "mps", "backend": "gguf"}):
+                    with self.assertRaises(FileNotFoundError):
+                        bridge.Engine(runtime).lyrics(
+                            self.lyrics_request(directory), Mock(), lambda: False)
             adapter.load_pipeline.assert_not_called()
 
     def test_cpu_fallback_is_not_silent(self):

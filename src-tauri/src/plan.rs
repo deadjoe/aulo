@@ -1,9 +1,10 @@
 //! Which music engine this computer uses, decided from its hardware alone.
 //!
-//! Both engines are YUE2 // GROOVE's: PyTorch (the reference engine, on Apple
-//! silicon through MPS) and GGUF (yue2.cpp, through Metal on a Mac and CUDA on
-//! Windows). People never choose: a computer's hardware does not change, so the
-//! plan is the same on every start and nothing about it is shown or adjustable.
+//! Both engines are YUE2 // GROOVE's: GGUF (yue2.cpp, through Metal on a Mac and
+//! CUDA on Windows) makes every song; PyTorch (the reference engine, on Apple
+//! silicon through MPS) is kept for development builds (`AULO_FORCE_ENGINE`).
+//! People never choose: a computer's hardware does not change, so the plan is the
+//! same on every start and nothing about it is shown or adjustable.
 
 use crate::Held;
 use std::{
@@ -18,6 +19,8 @@ use crate::Hardware;
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
+    /// The reference engine: only development builds run it (`AULO_FORCE_ENGINE`).
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     Torch,
     Gguf,
 }
@@ -47,6 +50,8 @@ pub struct Plan {
     pub engine: Engine,
     /// A smaller context for 8 GB machines; None for the full one.
     pub context_cap: Option<u32>,
+    /// Whether finished songs' lyric lines can be timed (lyrics in videos).
+    pub lyric_timing: bool,
 }
 
 impl Plan {
@@ -67,12 +72,11 @@ fn marketed(gib: f64) -> u32 {
 
 /// The engine for this computer, or why it cannot make songs.
 ///
-/// - Mac with Apple silicon, 24 GB or more: PyTorch on MPS.
-/// - Mac with Apple silicon, 16–23 GB: GGUF on Metal.
-///   PyTorch does not fit below 24 GB: measured with the MPS limit of a 16 GB Mac
-///   (8.53 GiB), it ran out of memory allocating the singing stage's KV cache, while
-///   the limit of a 24 GB Mac (12.8 GiB) peaked at 9.96 GiB. An 18 GB Mac's limit
-///   (about 9.6 GiB) is below that peak too.
+/// - Mac with Apple silicon, 16 GB or more: GGUF on Metal. On an M1 Max it wrote 24
+///   full songs 2.2× faster per second of music than PyTorch on MPS, and a blind
+///   listen of the pairs found no loss. Lyric timing runs in PyTorch on the GGUF
+///   file's own AR layers (GROOVE's `gguf_lyric_model`, peaking near 8 GB), so it is
+///   offered from 24 GB, where it was measured; 16–23 GB Macs have not been.
 /// - Mac with Apple silicon, less than 16 GB: not supported. An 8 GB Mac's Metal limit
 ///   (about 5.33 GiB) leaves about 0.1 GiB above the GGUF engine's measured 5.24 GiB with
 ///   the small context, before macOS and Aulo itself take their share.
@@ -81,13 +85,10 @@ fn marketed(gib: f64) -> u32 {
 pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
     match (h.platform.as_str(), h.arch.as_str()) {
         ("macos", "aarch64") => match marketed(h.memory_gi_b) {
-            24.. => Ok(Plan {
-                engine: Engine::Torch,
-                context_cap: None,
-            }),
-            16..=23 => Ok(Plan {
+            memory @ 16.. => Ok(Plan {
                 engine: Engine::Gguf,
                 context_cap: None,
+                lyric_timing: memory >= 24,
             }),
             _ => Err(SMALL_MAC),
         },
@@ -109,6 +110,8 @@ pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
             Ok(Plan {
                 engine: Engine::Gguf,
                 context_cap: (memory <= 8).then_some(SMALL_CONTEXT),
+                // The Windows engine has no GPU PyTorch to time lyrics with.
+                lyric_timing: false,
             })
         }
         ("macos", _) => Err("Aulo needs a Mac with Apple silicon to make music."),
@@ -225,6 +228,7 @@ pub fn current() -> Result<Plan, &'static str> {
         return Ok(Plan {
             engine,
             context_cap: None,
+            lyric_timing: cfg!(target_os = "macos"),
         });
     }
     DECISION.held().get(Instant::now(), || {
@@ -281,30 +285,33 @@ mod tests {
         }
     }
 
-    const TORCH: Plan = Plan {
-        engine: Engine::Torch,
+    const MAC: Plan = Plan {
+        engine: Engine::Gguf,
         context_cap: None,
+        lyric_timing: true,
     };
     const GGUF: Plan = Plan {
         engine: Engine::Gguf,
         context_cap: None,
+        lyric_timing: false,
     };
     const GGUF_SMALL: Plan = Plan {
         engine: Engine::Gguf,
         context_cap: Some(SMALL_CONTEXT),
+        lyric_timing: false,
     };
 
     #[test]
-    fn macs_with_24_gb_or_more_use_pytorch_on_mps() {
-        assert_eq!(plan(&mac(64.0)), Ok(TORCH));
-        assert_eq!(plan(&mac(32.0)), Ok(TORCH));
+    fn macs_with_24_gb_or_more_use_gguf_and_time_lyrics() {
+        assert_eq!(plan(&mac(64.0)), Ok(MAC));
+        assert_eq!(plan(&mac(32.0)), Ok(MAC));
         // A 24 GB Mac reports a little under 24 GiB and still counts as 24.
-        assert_eq!(plan(&mac(23.6)), Ok(TORCH));
+        assert_eq!(plan(&mac(23.6)), Ok(MAC));
     }
 
     #[test]
     fn macs_with_16_to_23_gb_use_gguf_and_smaller_ones_are_not_supported() {
-        // PyTorch runs out of memory below 24 GB, so 16 and 18 GB Macs use GGUF too.
+        // Lyric timing was measured only from 24 GB.
         for memory in [15.6, 16.0, 18.0, 22.4] {
             assert_eq!(plan(&mac(memory)), Ok(GGUF), "{memory}");
         }
@@ -340,7 +347,7 @@ mod tests {
         // Neither time nor a new check replaces it.
         let later = start + Duration::from_secs(86_400);
         assert_eq!(decision.get(later, || unreachable!()), Ok(GGUF));
-        decision.recheck(later, Ok(TORCH));
+        decision.recheck(later, Ok(MAC));
         decision.recheck(later, Err("no card"));
         assert_eq!(decision.get(later, || unreachable!()), Ok(GGUF));
     }
@@ -369,7 +376,7 @@ mod tests {
 
     #[test]
     fn songs_are_shorter_with_the_small_context() {
-        assert_eq!(TORCH.max_song_seconds(), 360);
+        assert_eq!(MAC.max_song_seconds(), 360);
         assert_eq!(GGUF.max_song_seconds(), 360);
         assert_eq!(GGUF_SMALL.max_song_seconds(), 290);
     }
