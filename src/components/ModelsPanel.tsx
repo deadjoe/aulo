@@ -255,7 +255,8 @@ export default function ModelsPanel() {
                 <p className="helper">
                   This version of Aulo uses updated music models. Files that
                   haven’t changed are kept and only the rest is downloaded. The
-                  older copy is then removed, so only one set takes up space.
+                  older copy, which this version can’t use, is removed when the
+                  download starts, so only one set takes up space.
                 </p>
               )}
               <dl>

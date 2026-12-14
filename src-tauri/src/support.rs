@@ -668,6 +668,7 @@ mod tests {
             plan: Ok(crate::plan::Plan {
                 engine: crate::plan::Engine::Gguf,
                 context_cap: Some(crate::plan::SMALL_CONTEXT),
+                lyric_timing: false,
             }),
             creation: Err("not checked".into()),
             engine: Err("not started".into()),

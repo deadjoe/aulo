@@ -24,9 +24,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.18"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.20"
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@yue2-v0.1.6"
-GROOVE_VERSION = "1.0.18"
+GROOVE_VERSION = "1.0.20"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
@@ -52,14 +52,14 @@ EXTRAS = ["gguf>=0.10"]
 LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
-# release. Windows always uses it; 16–23 GB Macs do too. GROOVE 1.0.18 still pins e8b39f7:
+# release. Every Mac and Windows PC uses it. GROOVE 1.0.20 still pins e8b39f7:
 # the same source as 1.0.10's assets, rebuilt by its release workflow.
-YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.18"
+YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.20"
 YUE2CPP_ASSETS = {
     "darwin": ("yue2cpp-e8b39f7-macos-arm64-metal.tar.gz",
-               "0d69b5d4bf17cdca241515dd8d2d47e8d26246168942d33d7db421e1991b53c8"),
+               "6e51856e40a6573c16adb2c65e0777f975fe7a2c888cafb8236db47d6794a96f"),
     "win32": ("yue2cpp-e8b39f7-windows-x64.zip",
-              "168e2ac70efae523f2c33309f88c8ceabbb36d035bd99d98f694a798dc941d6a"),
+              "8db345de8ed98119aa1dc8656703b0ab74042124facdf0da33ed767c0e4702e3"),
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")

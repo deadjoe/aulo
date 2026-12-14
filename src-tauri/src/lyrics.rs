@@ -82,7 +82,7 @@ pub fn has_words(request: &SongRequest) -> bool {
 
 /// Whether this computer's engine can time lyrics.
 pub fn available() -> bool {
-    crate::plan::current().is_ok_and(|plan| plan.engine == crate::plan::Engine::Torch)
+    crate::plan::current().is_ok_and(|plan| plan.lyric_timing)
 }
 
 pub(crate) fn saved(folder: &Path) -> Option<Vec<LyricLine>> {

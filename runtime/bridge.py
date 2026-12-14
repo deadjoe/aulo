@@ -23,7 +23,7 @@ import threading
 import traceback
 
 PROTOCOL_VERSION = 4
-GROOVE_VERSION = "1.0.18"
+GROOVE_VERSION = "1.0.20"
 YUE_VERSION = "0.1.6"
 # One generate line at its longest (every lyric character escaped to six bytes, long
 # folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).
@@ -339,11 +339,11 @@ class Engine:
 
     def lyrics(self, request, report, cancelled):
         """Time the lyric lines of the finished song in ``outputRoot/workId`` with GROOVE's
-        lyric timing (YuE2's own attention) and save them there as lyrics-timing.json."""
+        lyric timing (YuE2's own attention) and save them there as lyrics-timing.json.
+        With the GGUF engine GROOVE reads the AR layers back from the GGUF file for this
+        one pass and lets them go afterwards."""
         from yue2_groove import adapter, gguf_engine, lyric_timing
 
-        if self.runtime.get("backend") == "gguf":
-            raise NotImplementedError("Lyric timing needs the PyTorch engine for now.")
         work = Path(request["outputRoot"]) / request["workId"]
         if not (work / "semantic.npy").is_file() or not (work / "prefix.npy").is_file():
             raise FileNotFoundError("This song has no saved performance to time.")
