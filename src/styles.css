@@ -834,6 +834,9 @@ svg {
   gap: 10px;
   margin-top: 12px;
 }
+.settings-credits button {
+  margin-top: 14px;
+}
 .settings-credits dt {
   font-weight: 600;
 }
