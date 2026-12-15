@@ -218,7 +218,9 @@ impl SongService {
         let model_root = models::verified_root(app, &app.state::<models::ModelManager>())
             .ok_or("models_unverified")?;
         // Looked at before the song list is held: finding the plan may look at the GPU.
-        let longest = crate::plan::current().ok().map(|p| p.max_song_seconds());
+        let plan = crate::plan::current().ok();
+        let longest = plan.map(|p| p.max_song_seconds());
+        let made_by = plan.map(|p| p.engine.name());
         let (request, seed, expected) = {
             let state = self.0 .0.held();
             let work = state.works.iter().find(|w| w.id == id).ok_or("unknown")?;
@@ -228,11 +230,12 @@ impl SongService {
             (
                 work.request.clone(),
                 work.seed.unwrap_or_else(new_seed),
-                expected_run_ms(&state.works, &work.request, longest),
+                expected_run_ms(&state.works, made_by, &work.request, longest),
             )
         };
         self.update(app, id, true, |work| {
             work.expected_ms = expected;
+            work.engine = made_by.map(str::to_owned);
             work.seed = Some(seed);
             work.state = SongState::Running;
             work.stage = Some("preparing".into());

@@ -957,7 +957,7 @@ fn verify_existing(root: &Path, m: &Manifest, manager: &ModelManager) -> Result<
     for file in &m.files {
         manager.phase(
             "verifying",
-            "Checking the music models. This takes about a minute.",
+            "Checking the music models. This usually takes less than a minute.",
         );
         manager.update(|s| s.current_file = Some(file.path.clone()));
         if !verify_file(&root.join(&file.path), file, manager, completed)? {
@@ -1039,6 +1039,8 @@ fn prepare_downloads(
                     .into(),
             );
         }
+        // What an earlier download left counts as done, not as this download's speed.
+        manager.update(|s| s.completed_bytes = complete + offset);
         if offset < file.bytes {
             transfer(client, file, &partial, manager, complete, PATIENCE)?;
         }

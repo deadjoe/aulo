@@ -34,6 +34,7 @@ fn work(id: &str, state: SongState) -> Work {
         finished_ms: None,
         failure: None,
         expected_ms: None,
+        engine: None,
         cover: None,
     }
 }
@@ -695,7 +696,7 @@ fn the_usual_time_comes_from_the_last_songs_this_computer_finished() {
         finished_ms: Some(finished),
         ..work(ID, SongState::Completed)
     };
-    assert_eq!(typical_run_ms(&[]), None);
+    assert_eq!(typical_run_ms(&[], None), None);
     // Failed songs and songs without timing (older records) do not count.
     let failed = Work {
         started_ms: Some(1),
@@ -703,7 +704,7 @@ fn the_usual_time_comes_from_the_last_songs_this_computer_finished() {
         ..work(ID, SongState::Failed)
     };
     assert_eq!(
-        typical_run_ms(&[failed.clone(), work(ID, SongState::Completed)]),
+        typical_run_ms(&[failed.clone(), work(ID, SongState::Completed)], None),
         None
     );
     let works = [
@@ -715,7 +716,7 @@ fn the_usual_time_comes_from_the_last_songs_this_computer_finished() {
         done(6_000_000, 210_000),
         failed,
     ];
-    assert_eq!(typical_run_ms(&works), Some(200_000));
+    assert_eq!(typical_run_ms(&works, None), Some(200_000));
 }
 
 #[test]
@@ -752,30 +753,82 @@ fn the_expected_time_follows_the_length_of_the_lyrics() {
     assert_eq!(estimated_seconds(&lyrics(20)), 96.0);
     // More lines, more music, more time: 40 lines are 186 s estimated, 232.5 s made.
     assert_eq!(
-        expected_run_ms(&works, &ask(20, false), None),
+        expected_run_ms(&works, None, &ask(20, false), None),
         Some(600_000)
     );
     assert_eq!(
-        expected_run_ms(&works, &ask(40, false), None),
+        expected_run_ms(&works, None, &ask(40, false), None),
         Some(1_162_500)
     );
     // Never longer than this computer makes a song.
     assert_eq!(
-        expected_run_ms(&works, &ask(200, false), Some(360)),
+        expected_run_ms(&works, None, &ask(200, false), Some(360)),
         Some(1_800_000)
     );
     // Instrumentals are as long as the last ones were.
-    assert_eq!(expected_run_ms(&works, &ask(0, true), None), Some(750_000));
+    assert_eq!(
+        expected_run_ms(&works, None, &ask(0, true), None),
+        Some(750_000)
+    );
     // Without a measure, the usual time; without any song, nothing.
     let older = [Work {
         duration: None,
         ..made(1_000_000, 20, 1.0, 300_000, false)
     }];
     assert_eq!(
-        expected_run_ms(&older, &ask(40, false), None),
+        expected_run_ms(&older, None, &ask(40, false), None),
         Some(300_000)
     );
-    assert_eq!(expected_run_ms(&[], &ask(40, false), None), None);
+    assert_eq!(expected_run_ms(&[], None, &ask(40, false), None), None);
+}
+
+#[test]
+fn another_engines_pace_never_sets_the_expected_time() {
+    let made = |finished: u64, engine: &str, duration: f64, run: u64| Work {
+        started_ms: Some(finished - run),
+        finished_ms: Some(finished),
+        duration: Some(duration),
+        engine: Some(engine.into()),
+        request: SongRequest {
+            instrumental: true,
+            ..request()
+        },
+        ..work(ID, SongState::Completed)
+    };
+    let ask = SongRequest {
+        instrumental: true,
+        ..request()
+    };
+    // Four songs by the engine Aulo used before, 5 s of work per second of music.
+    let mut works: Vec<Work> = (1..=4)
+        .map(|n| made(n * 10_000_000, "torch", 200.0, 1_000_000))
+        .collect();
+    // After the upgrade there is nothing to go by yet, so nothing is promised.
+    assert_eq!(expected_run_ms(&works, Some("gguf"), &ask, None), None);
+    assert_eq!(typical_run_ms(&works, Some("gguf")), None);
+    // One song is enough: its pace, with the length that all the songs had.
+    works.push(made(50_000_000, "gguf", 240.0, 600_000));
+    assert_eq!(
+        expected_run_ms(&works, Some("gguf"), &ask, None),
+        Some(500_000)
+    );
+    assert_eq!(typical_run_ms(&works, Some("gguf")), Some(600_000));
+}
+
+#[test]
+fn songs_from_before_engines_were_recorded_take_it_from_grooves_record() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut w = work(ID, SongState::Failed);
+    w.started_ms = Some(1);
+    w.finished_ms = Some(2);
+    write_record(root, &w).unwrap();
+    let engine = || load_library(root).unwrap().songs[0].engine.clone();
+    assert_eq!(engine(), None);
+    fs::write(root.join(ID).join("config.json"), "not json").unwrap();
+    assert_eq!(engine(), None);
+    fs::write(root.join(ID).join("config.json"), r#"{"backend":"gguf"}"#).unwrap();
+    assert_eq!(engine().as_deref(), Some("gguf"));
 }
 
 #[test]
