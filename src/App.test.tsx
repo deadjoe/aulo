@@ -467,7 +467,9 @@ describe("library", () => {
     const user = userEvent.setup();
     render(<App />);
     expect(
-      await screen.findByText(/^Creating… 0:0\d · The first song takes longer/),
+      await screen.findByText(
+        /^Creating… 0:0\d · This can take several minutes/,
+      ),
     ).toBeVisible();
     expect(
       screen.queryByText(/Recording|Performing|%/),

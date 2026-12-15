@@ -35,7 +35,7 @@ export interface Song {
   trashedMs: number | null;
   /** When the engine run ended, however it ended. */
   finishedMs?: number | null;
-  /** How long a song usually takes on this computer, once one has been made. */
+  /** How long this song should take, once this computer has made one with the same engine. */
   expectedMs?: number | null;
   /** The saved cover: what it was drawn from, and which picture is current. */
   cover?: CoverRecipe | null;
@@ -245,8 +245,7 @@ export function creatingText(song: Song, now: number): string {
   const elapsed = Math.max(0, now - song.startedMs);
   const clock = `Creating… ${formatTime(elapsed / 1000)}`;
   const expected = song.expectedMs;
-  if (expected == null)
-    return `${clock} · The first song takes longer while Aulo gets ready`;
+  if (expected == null) return `${clock} · This can take several minutes`;
   const left = expected - elapsed;
   if (left > 90_000)
     return `${clock} · About ${Math.round(left / 60_000)} min left`;

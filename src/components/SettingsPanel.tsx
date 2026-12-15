@@ -503,8 +503,8 @@ function ModelsSection({
         </button>
       </Row>
       <p className="settings-note">
-        Check files if songs stop working. It takes about a minute and changes
-        nothing.
+        Check files if songs stop working. It usually takes less than a minute
+        and changes nothing.
       </p>
       {license}
       <Row

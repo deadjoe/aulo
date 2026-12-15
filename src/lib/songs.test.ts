@@ -39,9 +39,9 @@ describe("the words under a song being made", () => {
       "Creating… 5:00 · Taking a little longer than usual",
     );
   });
-  it("says the first song takes longer when this computer has made none", () => {
+  it("gives no time left before this computer has made a song to go by", () => {
     expect(creatingText(song({}), 1_000_000 + 5_000)).toBe(
-      "Creating… 0:05 · The first song takes longer while Aulo gets ready",
+      "Creating… 0:05 · This can take several minutes",
     );
   });
   it("keeps the plain words for songs not being made", () => {

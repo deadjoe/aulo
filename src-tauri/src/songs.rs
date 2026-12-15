@@ -134,6 +134,10 @@ pub struct Work {
     /// How long a song usually takes on this computer, known once one has been made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_ms: Option<u64>,
+    /// The engine that made this song (`plan::Engine::name`). Engines differ in speed,
+    /// so only songs made by the same one say how long the next will take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     /// The song's saved cover: what it was drawn from, and which picture is current.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<crate::covers::CoverRecipe>,
@@ -148,10 +152,12 @@ pub fn run_ms(work: &Work) -> Option<u64> {
     (end > start).then(|| end - start)
 }
 
-/// How long songs take on this computer: the middle of the last five that finished.
-pub fn typical_run_ms(works: &[Work]) -> Option<u64> {
+/// How long songs take on this computer with this engine: the middle of the last five
+/// that finished.
+pub fn typical_run_ms(works: &[Work], engine: Option<&str>) -> Option<u64> {
     let mut recent: Vec<(u64, u64)> = works
         .iter()
+        .filter(|w| w.engine.as_deref() == engine)
         .filter_map(|w| Some((w.finished_ms?, run_ms(w)?)))
         .collect();
     recent.sort_unstable_by_key(|(finished, _)| std::cmp::Reverse(*finished));
@@ -180,13 +186,15 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
     values.get(values.len() / 2).copied()
 }
 
-/// How long this song should take here: how fast this computer made its last songs
-/// (time per second of music) times how long this song should come out. A song is as
+/// How long this song should take here: how fast this engine made its last songs on this
+/// computer (time per second of music) times how long this song should come out. None
+/// until the engine has made one: another engine's pace says nothing. A song is as
 /// long as its lyrics, as the last songs with lyrics measured them against the rough
 /// estimate; an instrumental is as long as the last ones were. Falls back to the usual
 /// time when there is no measure yet.
 pub fn expected_run_ms(
     works: &[Work],
+    engine: Option<&str>,
     request: &SongRequest,
     max_song_seconds: Option<u32>,
 ) -> Option<u64> {
@@ -197,6 +205,7 @@ pub fn expected_run_ms(
     done.sort_unstable_by_key(|w| std::cmp::Reverse(w.finished_ms));
     let pace = median(
         done.iter()
+            .filter(|w| w.engine.as_deref() == engine)
             .take(5)
             .filter_map(|w| Some(run_ms(w)? as f64 / w.duration?))
             .collect(),
@@ -220,7 +229,7 @@ pub fn expected_run_ms(
     };
     match (pace, length) {
         (Some(pace), Some(length)) if length > 0.0 => Some((pace * length).round() as u64),
-        _ => typical_run_ms(works),
+        _ => typical_run_ms(works, engine),
     }
 }
 
@@ -907,6 +916,7 @@ pub async fn create_song(
         finished_ms: None,
         failure: None,
         expected_ms: None,
+        engine: None,
         cover: None,
     };
     write_record(&root, &work).map_err(|_| NOT_SAVED.to_string())?;

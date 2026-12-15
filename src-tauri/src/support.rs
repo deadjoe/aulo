@@ -201,7 +201,13 @@ pub fn songs_section(works: &[Work], latest: usize) -> Vec<(String, String)> {
     if !reasons.is_empty() {
         lines.push(("Failures by reason".into(), count(&reasons)));
     }
-    if let Some(typical) = crate::songs::typical_run_ms(works) {
+    // As fast as the engine that made the latest song: older ones may be another engine's.
+    let engine = works
+        .iter()
+        .filter(|w| crate::songs::run_ms(w).is_some())
+        .max_by_key(|w| w.finished_ms)
+        .and_then(|w| w.engine.as_deref());
+    if let Some(typical) = crate::songs::typical_run_ms(works, engine) {
         lines.push(("Usual time per song".into(), minutes(typical)));
     }
     let mut newest: Vec<&Work> = works.iter().collect();

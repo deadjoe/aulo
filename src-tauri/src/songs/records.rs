@@ -27,6 +27,16 @@ pub(super) fn write_record(root: &Path, work: &Work) -> Result<(), String> {
     Ok(())
 }
 
+/// The engine GROOVE says made the song in this folder (`backend` in config.json).
+fn groove_backend(folder: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Config {
+        backend: String,
+    }
+    let bytes = fs::read(folder.join("config.json")).ok()?;
+    Some(serde_json::from_slice::<Config>(&bytes).ok()?.backend)
+}
+
 /// Read every work, reconciling anything a previous session left unfinished.
 pub(super) fn load_library(root: &Path) -> Result<LibrarySnapshot, String> {
     let mut works = Vec::new();
@@ -101,6 +111,10 @@ pub(super) fn load_library(root: &Path) -> Result<LibrarySnapshot, String> {
             work.stage = None;
             work.progress = None;
             unsaved |= write_record(root, &work).is_err();
+        }
+        if work.engine.is_none() && work.finished_ms.is_some() {
+            // Aulo up to 0.9.0 did not record it; GROOVE's own record beside it does.
+            work.engine = groove_backend(&entry.path());
         }
         if work.state == SongState::Completed {
             let audio = entry.path().join("audio.flac");
