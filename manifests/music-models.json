@@ -4,7 +4,7 @@
   "label": "YuE2 music models",
   "coreVersion": "1.0.20",
   "license": "CC BY-NC 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "licenseUrl": "https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE",
   "revisions": {
     "YuE2-3B": "8f24312f187763b9854adeec87e437e2b03bbff1",
     "YuE2-Vae": "152733a19ad43aa67e367f9b5503ef8075bb5126"

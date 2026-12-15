@@ -286,7 +286,9 @@ export default function ModelsPanel() {
                   >
                     {plan.license} license
                   </a>
-                  , which allows non-commercial use only.
+                  . The YuE2 team lets individual creators publish and sell
+                  their songs, used responsibly. Companies need a commercial
+                  license.
                 </span>
               </label>
               {shortOfSpace && (

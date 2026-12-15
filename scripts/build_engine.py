@@ -25,7 +25,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
 GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.20"
-YUE2 = "git+https://github.com/multimodal-art-projection/YuE@yue2-v0.1.6"
+# 0.1.6 as relicensed under Apache-2.0. Its runtime files are those of the yue2-v0.1.6 tag,
+# which is still under CC BY-NC 4.0.
+YUE2 = "git+https://github.com/multimodal-art-projection/YuE@fbd00cca9aaaa2c0601b65b992921367642b8d5e"
 GROOVE_VERSION = "1.0.20"
 YUE2_VERSION = "0.1.6"
 
@@ -111,7 +113,7 @@ def install(prefix: Path) -> None:
     common = ["--python", python, "--break-system-packages", "--compile-bytecode"]
     # Exactly the locked files: a changed or substituted download fails the build.
     run("uv", "pip", "install", *common, "--require-hashes", "-r", str(lock), env=env)
-    # YuE2 and GROOVE from their release tags; their dependencies are in the lock.
+    # YuE2 and GROOVE from their pinned sources; their dependencies are in the lock.
     # GROOVE without its web UI: only the adapter and engines are imported.
     run("uv", "pip", "install", *common, "--no-deps", f"yue2-infer @ {YUE2}", env=env)
     run("uv", "pip", "install", *common, "--no-deps", f"yue2-groove @ {GROOVE}", env=env)

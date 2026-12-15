@@ -377,36 +377,15 @@ pub fn write_wav(pcm: &Pcm, path: &Path) -> Result<(), String> {
 
 /// 320 kbps constant bit rate with LAME's recommended high-quality setting (-q 2).
 pub fn write_mp3(pcm: &Pcm, path: &Path) -> Result<(), String> {
-    use mp3lame_encoder::{Bitrate, Builder, FlushNoGap, InterleavedPcm, MonoPcm, Quality};
-    let mut encoder = Builder::new()
-        .ok_or("encoder unavailable")?
-        .with_num_channels(pcm.channels as u8)
-        .and_then(|b| b.with_sample_rate(pcm.sample_rate))
-        .and_then(|b| b.with_brate(Bitrate::Kbps320))
-        .and_then(|b| b.with_quality(Quality::NearBest))
-        .and_then(|b| b.build())
-        .map_err(|e| format!("{e:?}"))?;
+    let mut encoder = crate::lame::Encoder::new(pcm.channels, pcm.sample_rate, 320, 2)?;
     let mut out = BufWriter::new(File::create(path).map_err(|e| e.to_string())?);
     let mut buffer = Vec::new();
     const CHUNK_FRAMES: usize = 4608;
-    let step = CHUNK_FRAMES * pcm.channels as usize;
-    for chunk in pcm.samples.chunks(step) {
-        buffer.clear();
-        let frames = chunk.len() / pcm.channels as usize;
-        buffer.reserve(mp3lame_encoder::max_required_buffer_size(frames));
-        if pcm.channels == 2 {
-            encoder.encode_to_vec(InterleavedPcm(chunk), &mut buffer)
-        } else {
-            encoder.encode_to_vec(MonoPcm(chunk), &mut buffer)
-        }
-        .map_err(|e| format!("{e:?}"))?;
+    for chunk in pcm.samples.chunks(CHUNK_FRAMES * pcm.channels as usize) {
+        encoder.encode(chunk, &mut buffer)?;
         out.write_all(&buffer).map_err(|e| e.to_string())?;
     }
-    buffer.clear();
-    buffer.reserve(mp3lame_encoder::max_required_buffer_size(CHUNK_FRAMES));
-    encoder
-        .flush_to_vec::<FlushNoGap>(&mut buffer)
-        .map_err(|e| format!("{e:?}"))?;
+    encoder.finish(&mut buffer)?;
     out.write_all(&buffer).map_err(|e| e.to_string())?;
     out.flush().map_err(|e| e.to_string())
 }

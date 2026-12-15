@@ -12,3 +12,4 @@ __pycache__/
 *.py[cod]
 /artifacts/
 src-tauri/engine/
+src-tauri/lame/lib/

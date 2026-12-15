@@ -15,6 +15,7 @@ import {
   getModelStatus,
   modelOperationActive,
   openModelLicense,
+  openThirdPartyNotices,
   removeModels,
   verifyModels,
   type ModelStatus,
@@ -460,7 +461,7 @@ function ModelsSection({
     <p className="settings-note">
       The music models are licensed under{" "}
       <a
-        href="https://creativecommons.org/licenses/by-nc/4.0/"
+        href="https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE"
         onClick={(e) => {
           e.preventDefault();
           void openModelLicense().catch(() => undefined);
@@ -468,8 +469,8 @@ function ModelsSection({
       >
         CC BY-NC 4.0
       </a>
-      , which allows non-commercial use only. Keep that in mind before you sell
-      or publish songs you make.
+      . The YuE2 team lets individual creators publish and sell their songs,
+      used responsibly. Companies need a commercial license.
     </p>
   );
   if (!ready)
@@ -568,11 +569,11 @@ function AssistantSection() {
 const CREDITS: [string, string][] = [
   [
     "YuE2",
-    "The music model, by the Multimodal Art Projection team. Code Apache 2.0; model weights CC BY-NC 4.0.",
+    "The music model, by the Multimodal Art Projection team. Code Apache 2.0; model weights CC BY-NC 4.0 with a permission for individual creators.",
   ],
   ["YUE2 // GROOVE", "The music engine Aulo runs. Apache 2.0."],
   ["PyTorch", "Machine learning library. BSD license."],
-  ["LAME", "MP3 encoding. LGPL."],
+  ["LAME", "MP3 encoding, as a library you can replace. LGPL."],
   ["Tauri", "The desktop app framework. MIT / Apache 2.0."],
   ["Bricolage Grotesque, Figtree", "Typefaces. SIL Open Font License."],
 ];
@@ -633,6 +634,17 @@ function AboutSection({
             </div>
           ))}
         </dl>
+        <button
+          className="secondary small"
+          disabled={!desktop}
+          onClick={() =>
+            void openThirdPartyNotices().catch((e: unknown) =>
+              warn(problem(e, "The licenses couldn’t be opened.")),
+            )
+          }
+        >
+          Open all licenses
+        </button>
       </details>
     </>
   );

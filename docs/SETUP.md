@@ -40,7 +40,7 @@ The initial space estimate subtracts existing complete/partial byte counts, file
 
 HTTPS downloads use immutable URLs and 8 MiB range requests. Valid partial responses must match the requested range and total size. A full response restarts that file safely. Interrupted transfers retain partial files and keep retrying as described above, then offer manual retry. A 30-second request timeout bounds cancellation latency. Corrupt partials are discarded instead of promoted. An OS lock prevents competing application processes from writing the same store.
 
-The model license is shown as CC BY-NC 4.0 (non-commercial), with a fixed official license link opened by the native host. No license agreement is accepted automatically.
+The model license is shown as CC BY-NC 4.0 with YuE2's [permission for individual creators](https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE): people creating on their own behalf may publish and sell their songs, companies need a commercial license. The link is fixed and opened by the native host. No license agreement is accepted automatically.
 
 ## Remaining before release
 

@@ -40,7 +40,7 @@ manifest = {
     'label': 'YuE2 music models',
     'coreVersion': '1.0.20',
     'license': 'CC BY-NC 4.0',
-    'licenseUrl': 'https://creativecommons.org/licenses/by-nc/4.0/',
+    'licenseUrl': 'https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE',
     'revisions': REVISIONS,
     'files': files,
 }

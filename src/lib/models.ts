@@ -95,6 +95,9 @@ export function paceText(pace: {
 }
 
 export const openModelLicense = () => invoke<void>("open_model_license");
+/** Settings › About: every license of the software in Aulo, in the text viewer. */
+export const openThirdPartyNotices = () =>
+  invoke<void>("open_third_party_notices");
 /** Settings › Remove music models. A folder of the person's own is kept. */
 export const removeModels = () =>
   invoke<{ keptFolder: string | null }>("remove_models");
