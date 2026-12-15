@@ -165,6 +165,23 @@ describe("create panel", () => {
     expect(screen.getByLabelText("Style influence")).toHaveValue("50");
   });
 
+  it("gives a fresh Lyrics field after Instrumental, with the words kept", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("tab", { name: "Advanced" }));
+    const before = screen.getByLabelText("Lyrics");
+    await user.type(before, "City lights");
+    const instrumental = screen.getByRole("switch", { name: "Instrumental" });
+    await user.click(instrumental);
+    expect(screen.getByLabelText("Lyrics")).toBeDisabled();
+    await user.click(instrumental);
+    // macOS can hide the text cursor in a field that was clicked while off.
+    expect(screen.getByLabelText("Lyrics")).not.toBe(before);
+    expect(screen.getByLabelText("Lyrics")).toHaveValue("City lights");
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByLabelText("Lyrics")).toHaveValue("");
+  });
+
   it("undoes, saves, clears and brings back styles", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -280,6 +297,72 @@ describe("create panel", () => {
       await screen.findByRole("img", { name: "Waiting to start…" }),
     ).toBeVisible();
     expect(screen.queryByText(/Creating “/)).not.toBeInTheDocument();
+  });
+
+  it("leaves Advanced choices out of a Simple song and keeps them for later", async () => {
+    localStorage.setItem(
+      "aulo.composer.v1",
+      JSON.stringify({
+        style: "lofi",
+        lyrics: "Morning light",
+        vocal: "male",
+        weirdness: 70,
+        styleInfluence: 80,
+      }),
+    );
+    vi.mocked(songs.creationStatus).mockResolvedValue({
+      ready: true,
+      blocker: "ready",
+      message: "Ready to create.",
+    });
+    vi.mocked(songs.createSong).mockResolvedValue(
+      song({ state: "queued", duration: null, audioPath: null }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    const create = screen.getByRole("button", { name: "Create song" });
+    await waitFor(() => expect(create).toBeEnabled());
+    await user.click(create);
+    expect(songs.createSong).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        vocal: "auto",
+        weirdness: 50,
+        styleInfluence: 50,
+      }),
+      "default",
+      undefined,
+    );
+    await user.click(screen.getByRole("tab", { name: "Advanced" }));
+    expect(screen.getByLabelText("Weirdness")).toHaveValue("70");
+    expect(screen.getByLabelText("Style influence")).toHaveValue("80");
+    await waitFor(() => expect(create).toBeEnabled());
+    await user.click(create);
+    expect(songs.createSong).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        vocal: "male",
+        weirdness: 70,
+        styleInfluence: 80,
+      }),
+      "default",
+      undefined,
+    );
+  });
+
+  it("opens Advanced when a reused song has choices only it shows", async () => {
+    vi.mocked(songs.listSongs).mockResolvedValueOnce([
+      song({ request: { ...song().request, title: "Sunday", weirdness: 70 } }),
+    ]);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "More for Sunday" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Reuse settings" }));
+    expect(screen.getByRole("tab", { name: "Advanced" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByLabelText("Weirdness")).toHaveValue("70");
   });
 });
 

@@ -26,7 +26,16 @@ import { REVEAL_LABEL } from "./components/SongMenu";
 import DownloadDialog from "./components/DownloadDialog";
 import Player, { usePlayer } from "./components/Player";
 import { Brand } from "./components/Brand";
-import { EMPTY_REQUEST, loadComposer, saveComposer } from "./lib/composer";
+import {
+  EMPTY_REQUEST,
+  loadComposer,
+  loadMode,
+  needsAdvanced,
+  requestFor,
+  saveComposer,
+  saveMode,
+  type Mode,
+} from "./lib/composer";
 import {
   CoverContext,
   coverForFile,
@@ -113,6 +122,7 @@ export default function App() {
   const [page, setPage] = useState<Page>("create");
   const [modal, setModal] = useState<Modal | null>(null);
   const [request, setRequest] = useState<SongRequest>(loadComposer);
+  const [mode, setMode] = useState<Mode>(loadMode);
   const [status, setStatus] = useState<CreationStatus | null>(null);
   const [creating, setCreating] = useState(false);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -245,6 +255,7 @@ export default function App() {
   }, [explored, waitingFor, refreshStatus]);
 
   useEffect(() => saveComposer(request), [request]);
+  useEffect(() => saveMode(mode), [mode]);
 
   function explore() {
     try {
@@ -264,7 +275,10 @@ export default function App() {
     // A short, visible acknowledgement on the button, like a press.
     const settle = new Promise((resolve) => window.setTimeout(resolve, 700));
     try {
-      const created = await start(request, saveToWorkspace.id);
+      const created = await start(
+        requestFor(mode, request),
+        saveToWorkspace.id,
+      );
       setOpenId(null);
       if (created.warning) warn(created.warning);
       else if (saveToWorkspace.id !== workspace.id)
@@ -328,6 +342,8 @@ export default function App() {
       ),
     onReuse: (song) => {
       setRequest(song.request);
+      // Show a voice or level this song used: Simple would leave it out.
+      if (needsAdvanced(song.request)) setMode("advanced");
       setSaveTo(song.workspace);
       setOpenId(null);
       setPage("create");
@@ -789,6 +805,8 @@ export default function App() {
           ) : (
             page === "create" && (
               <Composer
+                mode={mode}
+                onMode={setMode}
                 request={request}
                 onChange={setRequest}
                 status={status}

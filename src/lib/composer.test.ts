@@ -6,6 +6,8 @@ import {
   EMPTY_REQUEST,
   lengthNote,
   loadComposer,
+  needsAdvanced,
+  requestFor,
   saveComposer,
   STYLE_IDEAS,
   styleIdeas,
@@ -15,6 +17,23 @@ import {
 afterEach(() => localStorage.clear());
 
 describe("composer helpers", () => {
+  it("uses only the choices Simple shows, and every choice in Advanced", () => {
+    const adjusted = {
+      ...EMPTY_REQUEST,
+      style: "lofi",
+      vocal: "male" as const,
+      weirdness: 70,
+      styleInfluence: 70,
+    };
+    expect(requestFor("simple", adjusted)).toEqual({
+      ...EMPTY_REQUEST,
+      style: "lofi",
+    });
+    expect(requestFor("advanced", adjusted)).toEqual(adjusted);
+    expect(needsAdvanced(adjusted)).toBe(true);
+    expect(needsAdvanced({ ...EMPTY_REQUEST, title: "Sunday" })).toBe(false);
+  });
+
   it("joins style ideas without stray commas", () => {
     expect(addStyle("", "warm piano")).toBe("warm piano");
     expect(addStyle("lofi, ", "warm piano")).toBe("lofi, warm piano");
