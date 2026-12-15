@@ -22,19 +22,9 @@ import {
   SECTIONS,
   styleIdeas,
   tooLong,
+  type Mode,
 } from "../lib/composer";
 import type { CreationStatus, SongRequest, Vocal } from "../lib/songs";
-
-type Mode = "simple" | "advanced";
-function initialMode(): Mode {
-  try {
-    return localStorage.getItem("aulo.mode.v1") === "advanced"
-      ? "advanced"
-      : "simple";
-  } catch {
-    return "simple";
-  }
-}
 
 function Switch({
   label,
@@ -103,6 +93,8 @@ function Level({
 const STARTING = "Getting the music engine ready…";
 
 export default function Composer({
+  mode,
+  onMode,
   request,
   onChange,
   status,
@@ -114,6 +106,8 @@ export default function Composer({
   onNotify,
   onProblem,
 }: {
+  mode: Mode;
+  onMode: (mode: Mode) => void;
   request: SongRequest;
   onChange: (request: SongRequest) => void;
   status: CreationStatus | null;
@@ -127,7 +121,6 @@ export default function Composer({
   onNotify: (text: string) => void;
   onProblem: (text: string) => void;
 }) {
-  const [mode, setModeState] = useState<Mode>(initialMode);
   const [moreOpen, setMoreOpen] = useState(true);
   const [fullScreen, setFullScreen] = useState(false);
   const set = (changes: Partial<SongRequest>) =>
@@ -139,14 +132,6 @@ export default function Composer({
     history: lyricsHistory,
     onError: onProblem,
   };
-  function setMode(next: Mode) {
-    setModeState(next);
-    try {
-      localStorage.setItem("aulo.mode.v1", next);
-    } catch {
-      /* Mode memory is a convenience. */
-    }
-  }
   const missing = !request.style.trim()
     ? "Describe the sound you want."
     : !request.instrumental && !request.lyrics.trim()
@@ -216,7 +201,7 @@ export default function Composer({
               role="tab"
               aria-selected={mode === m}
               className={mode === m ? "selected" : ""}
-              onClick={() => setMode(m)}
+              onClick={() => onMode(m)}
             >
               {m === "simple" ? "Simple" : "Advanced"}
             </button>

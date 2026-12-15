@@ -97,6 +97,54 @@ export const EMPTY_REQUEST: SongRequest = {
   styleInfluence: 50,
 };
 
+/** Simple shows the description, Instrumental and the lyrics; Advanced shows every choice. */
+export type Mode = "simple" | "advanced";
+const MODE_KEY = "aulo.mode.v1";
+
+export function loadMode(): Mode {
+  try {
+    return localStorage.getItem(MODE_KEY) === "advanced"
+      ? "advanced"
+      : "simple";
+  } catch {
+    return "simple";
+  }
+}
+export function saveMode(mode: Mode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    /* Mode memory is a convenience. */
+  }
+}
+
+/** The voice and levels of a song nobody adjusted. Simple mode doesn't show them. */
+function usualSound(): Pick<
+  SongRequest,
+  "vocal" | "weirdness" | "styleInfluence"
+> {
+  const { vocal, weirdness, styleInfluence } = EMPTY_REQUEST;
+  return { vocal, weirdness, styleInfluence };
+}
+
+/**
+ * What Create sends. Simple mode never applies a voice or level the person can't see:
+ * it uses the usual ones, and what was set in Advanced waits there.
+ */
+export function requestFor(mode: Mode, request: SongRequest): SongRequest {
+  return mode === "simple" ? { ...request, ...usualSound() } : request;
+}
+
+/** Whether a song was made with choices that only Advanced shows. */
+export function needsAdvanced(request: SongRequest): boolean {
+  const usual = usualSound();
+  return (
+    request.vocal !== usual.vocal ||
+    request.weirdness !== usual.weirdness ||
+    request.styleInfluence !== usual.styleInfluence
+  );
+}
+
 const KEY = "aulo.composer.v1";
 export function loadComposer(): SongRequest {
   try {

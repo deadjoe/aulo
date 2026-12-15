@@ -57,6 +57,8 @@ Do not update a loaded engine while a job is running. Keep the previous working 
 
 ## Lyrics and styles tools
 
+Simple mode creates songs with the usual voice and levels (Auto, 50, 50), because it does not show them; choices made in Advanced stay there and apply again in Advanced (`requestFor` in `src/lib/composer.ts`). Reuse settings opens Advanced when the song used any other voice or level.
+
 In Advanced mode the Lyrics card has Undo, Redo, New draft, Saved lyrics and a full-screen editor; the Styles card has Saved styles, Undo changes, Save styles and Clear styles, and no suggestion chips. Undo history is per field (`src/lib/useUndo.ts`): typing within 0.8 s is one step, and loading, clearing or adding a section are steps of their own; ⌘Z / ⌘⇧Z (Ctrl+Z / Ctrl+Y) use the same history. Saved lyrics and styles live in `<app-data>/saved.json` (`src-tauri/src/drafts.rs`), newest first, 200 of each at most; saving the same words again moves them up. New draft saves the current lyrics before clearing them, and creating a song saves its lyrics and style under the song title. Deleting a saved entry asks first.
 
 ## Settings
