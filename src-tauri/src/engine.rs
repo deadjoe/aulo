@@ -336,7 +336,8 @@ mod tests {
         assert!(bridge.contains(&format!("YUE_VERSION = \"{YUE_VERSION}\"")));
         let build = read("scripts/build_engine.py");
         assert!(build.contains(&format!("yue2_groove@v{GROOVE_VERSION}\"")));
-        assert!(build.contains(&format!("YuE@yue2-v{YUE_VERSION}\"")));
+        // The commit that put YuE2's code under Apache-2.0, not the tag, which is CC BY-NC.
+        assert!(build.contains("YuE@fbd00cca9aaaa2c0601b65b992921367642b8d5e\""));
         // The hash-checked locks were made for this YuE2 and this Python.
         let python = build
             .lines()

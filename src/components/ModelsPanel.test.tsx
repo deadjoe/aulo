@@ -40,7 +40,8 @@ const plan: models.ModelPlan = {
   freeBytes: 100000000000,
   destination: "/aulo/models",
   license: "CC BY-NC 4.0",
-  licenseUrl: "https://creativecommons.org/licenses/by-nc/4.0/",
+  licenseUrl:
+    "https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE",
   fileCount: 17,
 };
 const initial: models.ModelStatus = {

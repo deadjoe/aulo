@@ -608,14 +608,15 @@ fn restore_status(base: &Path, m: &Manifest) -> SetupStatus {
     s
 }
 
+/// YuE2's own terms: CC BY-NC 4.0 and the permission for individual creators.
+const MODEL_LICENSE: &str =
+    "https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE";
+
 #[tauri::command]
 pub fn open_model_license(app: tauri::AppHandle) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     app.opener()
-        .open_url(
-            "https://creativecommons.org/licenses/by-nc/4.0/",
-            None::<&str>,
-        )
+        .open_url(MODEL_LICENSE, None::<&str>)
         .map_err(|_| "The license page couldn’t be opened.".to_string())
 }
 

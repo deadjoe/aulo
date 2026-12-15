@@ -5,6 +5,7 @@ mod drafts;
 mod engine;
 #[cfg(any(target_os = "macos", test))]
 mod install_place;
+mod lame;
 mod lyrics;
 mod models;
 mod plan;
@@ -385,6 +386,7 @@ pub fn run() {
             models::replaced_bytes,
             models::pause_models,
             models::open_model_license,
+            support::open_third_party_notices,
             models::remove_models,
             songs::creation_status,
             songs::list_songs,

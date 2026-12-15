@@ -436,6 +436,20 @@ pub fn report_sections(r: ReportInputs) -> Vec<Section> {
     ]
 }
 
+/// The licenses of everything Aulo is built with, opened in the computer's text viewer.
+#[tauri::command]
+pub fn open_third_party_notices(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let file = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("third-party-notices.txt");
+    app.opener()
+        .open_path(file.to_string_lossy(), None::<&str>)
+        .map_err(|_| "The licenses couldn’t be opened.".to_string())
+}
+
 /// Settings › Help › Save a problem report.
 #[tauri::command]
 pub async fn save_report(

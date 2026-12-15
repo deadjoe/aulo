@@ -39,6 +39,10 @@ jobs:
               src-tauri/engine/python/bin/python3 -I runtime/bridge.py
       - name: Bundle Aulo with the engine
         run: npm run bundle -- --bundles app,dmg
+      - name: Check the app carries LAME and the third-party notices
+        run: |
+          cd src-tauri/target/release/bundle/macos/Aulo.app/Contents/Resources
+          ls -l lame/libmp3lame.dylib lame/COPYING.txt third-party-notices.txt
       - name: Audit the engine in the final app bundle
         run: >-
           python3 scripts/check_engine.py

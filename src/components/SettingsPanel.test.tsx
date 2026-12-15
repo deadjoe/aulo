@@ -23,6 +23,7 @@ vi.mock("../lib/models", async (importOriginal) => ({
   verifyModels: vi.fn().mockResolvedValue(undefined),
   removeModels: vi.fn().mockResolvedValue({ keptFolder: null }),
   openModelLicense: vi.fn().mockResolvedValue(undefined),
+  openThirdPartyNotices: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../lib/settings", async (importOriginal) => ({
   ...(await importOriginal<typeof settingsApi>()),
@@ -287,7 +288,7 @@ describe("Settings › Music models", () => {
       await screen.findByRole("button", { name: "Check files" }),
     );
     expect(models.verifyModels).toHaveBeenCalledWith("/data/models/yue2");
-    expect(screen.getByText(/non-commercial use only/)).toBeVisible();
+    expect(screen.getByText(/publish and sell their songs/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(models.removeModels).not.toHaveBeenCalled();
     const confirm = screen.getByRole("alertdialog");
@@ -337,5 +338,14 @@ describe("Settings › Help & About", () => {
     await user.click(screen.getByRole("button", { name: "Save report…" }));
     expect(settingsApi.saveReport).toHaveBeenCalledTimes(2);
     expect(props.notify).not.toHaveBeenCalled();
+  });
+
+  it("opens the licenses of everything in Aulo", async () => {
+    const user = userEvent.setup();
+    const props = open("about");
+    await user.click(screen.getByText("Thanks and licenses"));
+    await user.click(screen.getByRole("button", { name: "Open all licenses" }));
+    expect(models.openThirdPartyNotices).toHaveBeenCalledOnce();
+    expect(props.warn).not.toHaveBeenCalled();
   });
 });

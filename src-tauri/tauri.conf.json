@@ -42,6 +42,11 @@
     "targets": "all",
     "shortDescription": "Your music, your space.",
     "category": "Music",
+    "resources": {
+      "lame/lib/": "lame/",
+      "lame/COPYING": "lame/COPYING.txt",
+      "notices/third-party-notices.txt": "third-party-notices.txt"
+    },
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
     "windows": {
       "nsis": {
