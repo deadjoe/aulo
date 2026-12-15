@@ -165,6 +165,23 @@ describe("create panel", () => {
     expect(screen.getByLabelText("Style influence")).toHaveValue("50");
   });
 
+  it("gives a fresh Lyrics field after Instrumental, with the words kept", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("tab", { name: "Advanced" }));
+    const before = screen.getByLabelText("Lyrics");
+    await user.type(before, "City lights");
+    const instrumental = screen.getByRole("switch", { name: "Instrumental" });
+    await user.click(instrumental);
+    expect(screen.getByLabelText("Lyrics")).toBeDisabled();
+    await user.click(instrumental);
+    // macOS can hide the text cursor in a field that was clicked while off.
+    expect(screen.getByLabelText("Lyrics")).not.toBe(before);
+    expect(screen.getByLabelText("Lyrics")).toHaveValue("City lights");
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByLabelText("Lyrics")).toHaveValue("");
+  });
+
   it("undoes, saves, clears and brings back styles", async () => {
     const user = userEvent.setup();
     render(<App />);

@@ -157,6 +157,9 @@ export default function Composer({
         )}
       </header>
       <textarea
+        // A new field when it turns on again: after a click while it was off, macOS
+        // would otherwise accept typing in it without showing the text cursor.
+        key={request.instrumental ? "off" : "on"}
         id="lyrics"
         value={request.instrumental ? "" : request.lyrics}
         disabled={request.instrumental}
