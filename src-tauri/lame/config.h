@@ -18,6 +18,11 @@
 #define TAKEHIRO_IEEE754_HACK 1
 #define USE_FAST_LOG 1
 
+/* Every 64-bit Intel and AMD processor has SSE2. */
+#if defined(_M_X64) || defined(__x86_64__)
+#define HAVE_XMMINTRIN_H 1
+#endif
+
 typedef float ieee754_float32_t;
 typedef double ieee754_float64_t;
 typedef long double ieee854_float80_t;

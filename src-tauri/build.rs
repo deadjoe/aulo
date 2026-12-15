@@ -89,7 +89,21 @@ fn build_lame() {
     let built = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join(file);
     let mut link = if windows {
         let mut link = cc::windows_registry::find(&target, "link.exe").expect("MSVC's link.exe");
-        link.args(["/NOLOGO", "/DLL", "/Brepro", "/DEF:lame\\include\\lame.def"])
+        // LAME's own list of exports, without its decoder, which Aulo doesn't build.
+        let exports: String = std::fs::read_to_string("lame/include/lame.def")
+            .expect("lame.def")
+            .lines()
+            .filter(|l| {
+                !["LIBRARY", "hip_", "lame_decode"]
+                    .iter()
+                    .any(|s| l.starts_with(s))
+            })
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let definitions = built.with_extension("def");
+        std::fs::write(&definitions, exports).unwrap();
+        link.args(["/NOLOGO", "/DLL", "/Brepro"])
+            .arg(format!("/DEF:{}", definitions.display()))
             .arg(format!("/OUT:{}", built.display()));
         link
     } else {
