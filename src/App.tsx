@@ -382,7 +382,7 @@ export default function App() {
         );
     },
     onNewCover: (song) =>
-      void newCover(song, allSongs, coverPlan).catch((error: unknown) =>
+      void newCover(song, coverPlan).catch((error: unknown) =>
         warn(problem(error, "A new cover could not be made.")),
       ),
     onPlaylist: (list) => setPicker({ kind: "playlist", songs: list }),

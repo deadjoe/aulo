@@ -10,6 +10,7 @@ React interface
         +-- Song service: queue / progress events / works / cancel
         |       +-- Private Python bridge -- installed GROOVE adapter
         +-- Asset protocol: library/*/audio.flac (playback only)
+        +-- song:// (macOS playback): the same FLAC frames behind an exact index
         +-- Native dialog: user-selected folder
 
 Future integration boundary

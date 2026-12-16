@@ -152,8 +152,7 @@ export const knownStyle = (style: string) => STYLE.has(style);
 
 /**
  * A cover for a new song. `history` holds the covers of the songs made before it,
- * oldest first. `key` makes the choice repeatable (the song id, plus a turn number
- * for "New cover").
+ * oldest first. `key` makes the choice repeatable (the song id).
  */
 export function chooseCover(
   key: string,
@@ -226,43 +225,43 @@ export function planCovers(songs: Coverable[]): Map<string, CoverRecipe> {
   return plan;
 }
 
+/** The order "New cover" shows the styles in: the ones that suit the song, then the rest. */
+function coverStyles(id: string, suited: string[]): string[] {
+  const shuffled = (styles: string[]) =>
+    [...styles].sort((a, b) => hash(`${id}:${a}`) - hash(`${id}:${b}`));
+  return [
+    ...shuffled(suited),
+    ...shuffled(ALL.filter((s) => !suited.includes(s))),
+  ];
+}
+
 /**
- * A different cover for the same song: it avoids the current one as it avoids
- * recent songs, so the style, variant or palette visibly changes.
+ * A different cover for the same song. Pressing "New cover" again and again shows every
+ * style before one comes back, and then in another variant and other colours. The saved
+ * revision counts the turns, so this goes on where it was after a restart.
  */
 export function nextCover(
   id: string,
   styleText: string,
   current: CoverRecipe,
-  history: CoverRecipe[],
 ): CoverRecipe {
-  const turn = current.rev + 1;
-  const next = chooseCover(`${id}:${turn}`, styleText, [...history, current]);
+  const { styles, moods } = genre(styleText);
+  // The first saved picture is revision 1, so the first press is turn 0.
+  const turn = Math.max(0, current.rev - 1);
+  const order = coverStyles(id, styles);
+  const shown = order[turn % order.length] === current.style ? turn + 1 : turn;
+  const style = order[shown % order.length];
+  const round = Math.floor(shown / order.length);
+  const colours = palettesFor(moods, style);
+  let colour = (hash(id + style) + round + turn) % colours.length;
+  if (colours[colour] === current.palette)
+    colour = (colour + 1) % colours.length;
   return {
-    ...next,
-    energy: current.energy,
-    brightness: current.brightness,
-    tempo: current.tempo,
-    rev: current.rev,
+    ...current,
+    version: COVER_VERSION,
+    style,
+    variant: (hash(id + style) + round) % variantsOf(style),
+    palette: colours[colour],
+    seed: (hash(`${id}:${turn + 1}seed`) % 9973) / 99.73,
   };
-}
-
-/** The covers of the songs made before this one, oldest first. */
-export function historyBefore(
-  id: string,
-  songs: Coverable[],
-  plan: Map<string, CoverRecipe>,
-): CoverRecipe[] {
-  const me = songs.find((s) => s.id === id);
-  if (!me) return [];
-  return songs
-    .filter(
-      (s) =>
-        s.id !== id &&
-        (s.createdMs < me.createdMs ||
-          (s.createdMs === me.createdMs && s.id < id)),
-    )
-    .sort((a, b) => a.createdMs - b.createdMs || (a.id < b.id ? -1 : 1))
-    .map((s) => plan.get(s.id))
-    .filter((r): r is CoverRecipe => !!r);
 }

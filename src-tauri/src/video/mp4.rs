@@ -57,38 +57,39 @@ pub fn audio_specific_config(sample_rate: u32, channels: u16) -> Option<[u8; 2]>
     ])
 }
 
-struct Boxes(Vec<u8>);
+/// MP4 boxes being written; the Mac's player gets songs in them too (`playback`).
+pub(crate) struct Boxes(pub(crate) Vec<u8>);
 
 impl Boxes {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(Vec::new())
     }
-    fn u8(&mut self, v: u8) -> &mut Self {
+    pub(crate) fn u8(&mut self, v: u8) -> &mut Self {
         self.0.push(v);
         self
     }
-    fn u16(&mut self, v: u16) -> &mut Self {
+    pub(crate) fn u16(&mut self, v: u16) -> &mut Self {
         self.0.extend_from_slice(&v.to_be_bytes());
         self
     }
-    fn u32(&mut self, v: u32) -> &mut Self {
+    pub(crate) fn u32(&mut self, v: u32) -> &mut Self {
         self.0.extend_from_slice(&v.to_be_bytes());
         self
     }
-    fn u64(&mut self, v: u64) -> &mut Self {
+    pub(crate) fn u64(&mut self, v: u64) -> &mut Self {
         self.0.extend_from_slice(&v.to_be_bytes());
         self
     }
-    fn bytes(&mut self, v: &[u8]) -> &mut Self {
+    pub(crate) fn bytes(&mut self, v: &[u8]) -> &mut Self {
         self.0.extend_from_slice(v);
         self
     }
-    fn zeros(&mut self, n: usize) -> &mut Self {
+    pub(crate) fn zeros(&mut self, n: usize) -> &mut Self {
         self.0.resize(self.0.len() + n, 0);
         self
     }
     /// A box whose contents `fill` writes.
-    fn boxed(&mut self, kind: &[u8; 4], fill: impl FnOnce(&mut Boxes)) -> &mut Self {
+    pub(crate) fn boxed(&mut self, kind: &[u8; 4], fill: impl FnOnce(&mut Boxes)) -> &mut Self {
         let mut inner = Boxes::new();
         fill(&mut inner);
         self.u32(8 + inner.0.len() as u32)
@@ -96,7 +97,7 @@ impl Boxes {
             .bytes(&inner.0)
     }
     /// A full box: a box with a version and flags.
-    fn full(
+    pub(crate) fn full(
         &mut self,
         kind: &[u8; 4],
         version: u8,
@@ -108,7 +109,7 @@ impl Boxes {
             fill(b);
         })
     }
-    fn matrix(&mut self) -> &mut Self {
+    pub(crate) fn matrix(&mut self) -> &mut Self {
         for v in [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
             self.u32(v);
         }
