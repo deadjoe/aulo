@@ -184,8 +184,16 @@ export function onSongUpdated(handler: (song: Song) => void) {
   const stop = listen<Song>("song-updated", (event) => handler(event.payload));
   return () => void stop.then((unlisten) => unlisten());
 }
-export const audioUrl = (song: Song) =>
-  song.audioPath ? convertFileSrc(song.audioPath) : null;
+/**
+ * Where the player gets a song. On a Mac it can't find its place in a FLAC file, so the
+ * app serves the song with an exact index in front (src-tauri/src/playback.rs).
+ */
+export function audioUrl(song: Song): string | null {
+  if (!song.audioPath) return null;
+  return /Mac/i.test(navigator.userAgent)
+    ? convertFileSrc(song.id, "song")
+    : convertFileSrc(song.audioPath);
+}
 
 /** The saved cover picture (or its small copy), beside the song's audio. */
 export function savedCoverUrl(song: Song, small: boolean): string | null {

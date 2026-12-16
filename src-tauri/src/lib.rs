@@ -9,6 +9,7 @@ mod lame;
 mod lyrics;
 mod models;
 mod plan;
+mod playback;
 mod runner;
 mod settings;
 mod share;
@@ -369,6 +370,9 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.menu(version::menu);
     builder
+        .register_asynchronous_uri_scheme_protocol("song", |context, request, responder| {
+            playback::serve(context.app_handle(), request, responder)
+        })
         .manage(models::ModelManager::default())
         .manage(engine::EngineCache::default())
         .manage(songs::SongService::default())

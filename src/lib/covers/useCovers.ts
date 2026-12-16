@@ -6,12 +6,7 @@ import { createContext, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { coverPng } from "../cover";
 import { displayTitle, saveCover, songFeatures, type Song } from "../songs";
-import {
-  historyBefore,
-  nextCover,
-  planCovers,
-  type CoverRecipe,
-} from "./recipe";
+import { nextCover, planCovers, type CoverRecipe } from "./recipe";
 import { canDrawCovers, coverJpeg } from "./render";
 import type { LyricsStyle } from "../settings";
 
@@ -112,20 +107,13 @@ export function useCoverMaker(
 /** Draw and save a different cover for a finished song. */
 export async function newCover(
   song: Song,
-  songs: Song[],
   recipes: Map<string, CoverRecipe>,
 ): Promise<CoverRecipe> {
   if (!canDrawCovers())
     throw new Error("New covers can’t be drawn on this computer.");
   const current = recipes.get(song.id);
   if (!current) throw new Error("Unknown song.");
-  const next = nextCover(
-    song.id,
-    song.request.style,
-    current,
-    historyBefore(song.id, songs, recipes),
-  );
-  return make(song, next);
+  return make(song, nextCover(song.id, song.request.style, current));
 }
 
 /**

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { creatingText, listSongs, type Song } from "./songs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { audioUrl, creatingText, listSongs, type Song } from "./songs";
 
 const song = (fields: Partial<Song>): Song => ({
   id: "a",
@@ -69,4 +69,32 @@ it("delivers readable songs and the native library warning together", async () =
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe("where the player gets a song", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const on = (userAgent: string) => {
+    vi.stubGlobal("navigator", { userAgent });
+    vi.stubGlobal("window", {
+      __TAURI_INTERNALS__: {
+        convertFileSrc: (path: string, protocol = "asset") =>
+          `${protocol}://localhost/${path}`,
+      },
+    });
+  };
+
+  it("asks for an indexed song on a Mac, where FLAC files can't be searched", () => {
+    on("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+    expect(audioUrl(song({ audioPath: "/library/a/audio.flac" }))).toBe(
+      "song://localhost/a",
+    );
+    expect(audioUrl(song({}))).toBeNull();
+  });
+
+  it("plays the file itself elsewhere", () => {
+    on("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    expect(audioUrl(song({ audioPath: "audio.flac" }))).toBe(
+      "asset://localhost/audio.flac",
+    );
+  });
 });

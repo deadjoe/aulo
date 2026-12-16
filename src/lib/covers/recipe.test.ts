@@ -5,7 +5,6 @@ import {
   COVER_VERSION,
   coverName,
   genre,
-  historyBefore,
   nextCover,
   planCovers,
   STYLES,
@@ -106,7 +105,6 @@ describe("planCovers", () => {
     const plan = planCovers(songs);
     expect(plan.get("one")).toBe(saved);
     expect(plan.get("two")).toEqual(chooseCover("two", "pop", [saved]));
-    expect(historyBefore("two", songs, plan)).toEqual([saved]);
   });
 
   it("plans again when a saved cover names a style Aulo no longer has", () => {
@@ -119,7 +117,7 @@ describe("planCovers", () => {
 describe("nextCover", () => {
   it("draws something different, keeping the song’s sound", () => {
     const current = { ...chooseCover("a", "rock", []), rev: 1 };
-    const next = nextCover("a", "rock", current, []);
+    const next = nextCover("a", "rock", current);
     // Aulo counts up the revision when it saves the picture.
     expect(next.rev).toBe(1);
     expect(next.energy).toBe(current.energy);
@@ -128,6 +126,43 @@ describe("nextCover", () => {
         next.palette !== current.palette ||
         next.variant !== current.variant,
     ).toBe(true);
+  });
+
+  /** The covers someone sees pressing "New cover" `times` times on a new song. */
+  const press = (id: string, style: string, times: number) => {
+    const seen = [{ ...chooseCover(id, style, []), rev: 1 }];
+    for (let i = 0; i < times; i++) {
+      const last = seen[seen.length - 1];
+      seen.push({ ...nextCover(id, style, last), rev: last.rev + 1 });
+    }
+    return seen;
+  };
+
+  it("shows every style before one comes back", () => {
+    for (const style of ["latin pop, salsa", "chill lo-fi", "velocity"])
+      for (let n = 0; n < 40; n++) {
+        const seen = press(`song-${n}`, style, 60);
+        expect(
+          new Set(seen.slice(0, STYLES.length + 1).map((c) => c.style)).size,
+        ).toBe(STYLES.length);
+        for (let i = 1; i < seen.length; i++) {
+          expect(seen[i].style).not.toBe(seen[i - 1].style);
+          expect(seen[i].palette).not.toBe(seen[i - 1].palette);
+        }
+      }
+  });
+
+  it("starts with the styles that suit the song", () => {
+    const suited = genre("salsa").styles;
+    const first = press("a", "salsa", suited.length - 1).map((c) => c.style);
+    for (const style of first) expect(suited).toContain(style);
+  });
+
+  it("comes back to a style in another variant, without repeating a cover", () => {
+    const seen = press("a", "salsa", 60);
+    const looks = new Set(seen.map((c) => `${c.style} ${c.variant}`));
+    expect(looks.size).toBe(STYLES.reduce((sum, s) => sum + s.variants, 0));
+    expect(new Set(seen.map((c) => `${c.style} ${c.seed}`)).size).toBe(61);
   });
 
   it("names saved pictures by revision", () => {
