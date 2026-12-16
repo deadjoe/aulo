@@ -1,5 +1,14 @@
 # Validation record
 
+## Scores that finish — 2026-12-16
+
+- YuE2 writes a score before it sings. At GROOVE's 4096-token limit, 6 of 24 scores for a 59-line song were cut off, and none of 48 for three shorter songs. Given more room, all 6 ended by themselves 25 to 129 tokens later. Aulo never checked this for sung songs; instrumentals already did.
+- Draft songs (8 ODE steps, one request): of 6 made from cut-off scores, 2 stopped almost abruptly and one of those ran into the six-minute limit; all 4 from finished scores ended properly. The 3 weakest, made again from finished scores, ended properly. Endings were judged by loudness, not by listening.
+- The limit is now 5000 tokens, and a score that is still unfinished or empty is written once more with the next seed.
+- Checked with the bridge and the bundled macOS engine (GGUF, 8 ODE steps): a song whose score always fitted gets exactly the same 7117 music tokens as the old single call; the long song's score finishes at 4213 tokens; with the old limit forced, the rewrite finishes and is sung; a real library request whose score was cut off runs past 5000 too and is fixed by the rewrite. Lyric timing works on all of them. Writing the score separately loads the model once more, about 0.4 s on an M1 Max.
+- With the 8 GB context (simulated on the Mac) the long song gets 285 s instead of 290 s, because its finished score is longer. Scores under 4096 tokens leave more room than before.
+- Not tried yet: Windows, and the packaged app.
+
 ## Instrumentals through GROOVE 1.0.16 — 2026-12-08
 
 - The engine installs GROOVE 1.0.16 (from 1.0.10) and the yue2.cpp files attached to its release. The yue2.cpp pin is unchanged (e8b39f7); the release workflow rebuilt the files, and the Windows archive holds the same 25 files as 1.0.10's. The engine locks do not change, because GROOVE is installed without its dependencies. The model manifests only record the new version, so installed models stay ready and nothing is downloaded again.

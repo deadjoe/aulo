@@ -220,6 +220,7 @@ class BridgeTests(unittest.TestCase):
     def fake_engine(self):
         adapter = Mock()
         adapter.load_pipeline.return_value = ("pipeline", "bfloat16")
+        adapter.plan.return_value = types.SimpleNamespace(abc="X:1", truncated=False)
         adapter.generate.return_value.save_artifacts.side_effect = (
             lambda target: (target / "audio.flac").write_bytes(b"test fixture")
         )
@@ -256,6 +257,7 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(adapter.sampling.call_args_list[1].kwargs["temperature"], 1.25)
                 self.assertEqual(adapter.song_request.call_args.kwargs["lyrics"], "[Verse]\na line")
                 modules["yue2_groove"].instrumental.prepare.assert_not_called()
+                self.assertEqual(adapter.song_request.call_args.kwargs["abc"], "X:1")
                 # The loaded model is reused for the next song.
                 soundfile.info.side_effect = RuntimeError("invalid audio")
                 with self.assertRaises(RuntimeError):
@@ -265,6 +267,55 @@ class BridgeTests(unittest.TestCase):
                 adapter.close_pipeline.assert_called_once_with("pipeline")
                 pending = json.loads((work / "pending.json").read_text())
                 self.assertEqual(pending["state"], "failed")
+
+    def sung_run(self, plans, cancelled=lambda: False, seed=7):
+        """Make a sung song whose score attempts are ``plans``; (adapter, gguf, work state)."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "YuE2-3B").mkdir()
+            (root / "YuE2-Vae").mkdir()
+            adapter, gguf, _, modules = self.fake_engine()
+            adapter.load_pipeline.return_value = (types.SimpleNamespace(tokenizer="tokenizer"),
+                                                  "bfloat16")
+            adapter.song_request.side_effect = lambda **fields: types.SimpleNamespace(**fields)
+            adapter.sampling.side_effect = lambda **fields: types.SimpleNamespace(**fields)
+            adapter.plan.side_effect = [types.SimpleNamespace(abc=abc, truncated=cut)
+                                        for abc, cut in plans]
+            with patch.dict(sys.modules, modules):
+                bridge.Engine({"device": "mps", "backend": "torch"}).generate(
+                    generate_request(directory, seed=seed), Mock(), cancelled)
+        return adapter, gguf
+
+    def test_a_finished_score_is_sung_as_written(self):
+        adapter, gguf = self.sung_run([("score", False)])
+        adapter.plan.assert_called_once()
+        self.assertEqual(adapter.plan.call_args.kwargs["abc_sampling"].max_tokens, 5000)
+        sung = adapter.generate.call_args.args[1]
+        self.assertEqual((sung.abc, sung.seed), ("score", 7))
+        # The song's room is counted from the score it really has.
+        self.assertIs(gguf.semantic_budget.call_args.args[0], sung)
+
+    def test_an_unfinished_score_is_written_once_more(self):
+        for plans, used in (([("cut", True), ("whole", False)], "whole"),
+                            ([("", False), ("whole", False)], "whole"),
+                            ([("cut", True), ("cut too", True)], "cut"),
+                            ([("", True), ("cut too", True)], "cut too"),
+                            ([("", True), (None, True)], None)):
+            with self.subTest(plans=plans):
+                adapter, _ = self.sung_run(plans)
+                self.assertEqual([call.args[1].seed for call in adapter.plan.call_args_list],
+                                 [7, 8])
+                sung = adapter.generate.call_args.args[1]
+                self.assertEqual((sung.abc, sung.seed), (used, 7))
+
+    def test_the_rewrite_keeps_the_seed_in_range(self):
+        adapter, _ = self.sung_run([("cut", True), ("whole", False)], seed=2**31 - 1)
+        self.assertEqual(adapter.plan.call_args.args[1].seed, 0)
+
+    def test_stopping_while_the_score_is_written_does_not_sing(self):
+        answers = iter([False, True])
+        with self.assertRaises(InterruptedError):
+            self.sung_run([("cut", True)], cancelled=lambda: next(answers))
 
     def instrumental_run(self, directory, prepare=None):
         root = Path(directory)
