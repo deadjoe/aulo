@@ -62,7 +62,7 @@ jobs:
           if (-not (Get-ChildItem $dir -Filter *.exe | Where-Object Name -ne "uninstall.exe")) {
             throw "the app was not installed"
           }
-          foreach ($file in "lame/mp3lame.dll", "lame/COPYING.txt", "third-party-notices.txt") {
+          foreach ($file in "lame/mp3lame.dll", "lame/COPYING.txt", "lame/COPYING.LGPL-2.1.txt", "third-party-notices.txt") {
             if (-not (Test-Path (Join-Path $dir $file))) { throw "the installed app has no $file" }
           }
           $synth = Get-ChildItem (Join-Path $dir engine) -Recurse -Filter yue-synth.exe
