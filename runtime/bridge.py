@@ -39,9 +39,11 @@ WORK_ID = re.compile(r"^[0-9a-f]{32}$")
 MAX_PENDING_CANCELS = 64
 
 # GROOVE's own defaults (webui/runtime.py ABC_DEFAULTS / SEM_DEFAULTS, settings_store
-# FIXED_DEFAULTS). Aulo only moves the knobs its simple controls name.
+# FIXED_DEFAULTS). Aulo only moves the knobs its simple controls name, and gives the score
+# more room than GROOVE's 4096 tokens: long lyrics stopped there 25 to 129 tokens before
+# the score's own end, which left songs without a proper ending.
 ABC_SAMPLING = {"temperature": 0.7, "top_p": 0.9, "top_k": 30, "repetition_penalty": 1.005,
-                "penalty_window": 100, "min_tokens": 32, "max_tokens": 4096}
+                "penalty_window": 100, "min_tokens": 32, "max_tokens": 5000}
 SEMANTIC_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 100, "repetition_penalty": 1.2,
                      "penalty_window": 50, "min_tokens": 200, "max_tokens": 9000}
 MEMORY_BUDGET_GIB = 24
@@ -53,6 +55,8 @@ ODE_STEPS = 32
 # conditions in) and chooses the lyrics (section tags only). Best effort: fewer vocals,
 # never a guarantee. One re-plan with the next seed, then GROOVE's plain recipe.
 INSTRUMENTAL_REPLANS = 1
+# A sung song's score that still runs out of room is written once more, with the next seed.
+SCORE_REWRITES = 1
 VOCAL_HINTS = {"female": "female vocal", "male": "male vocal"}
 # Style parts that name a voice: with a chosen voice, those of the other gender go.
 VOICE_WORDS = re.compile(
@@ -301,6 +305,27 @@ def fit_semantic_budget(adapter, gguf_engine, pipe, request, abc_sampling, seman
     return adapter.sampling(**fields)
 
 
+def with_finished_score(adapter, pipe, fields, *, abc_sampling, cancelled, on_token):
+    """The request for a sung song with its score already written.
+
+    Writing the score on its own lets an unfinished one be replaced before the song is
+    sung, and leaves the song all the room the score did not use. If no attempt finishes,
+    the first score is used: songs made from one usually still work."""
+    first = None
+    for attempt in range(1 + SCORE_REWRITES):
+        seed = (fields["seed"] + attempt) % 2**31
+        plan = adapter.plan(pipe, adapter.song_request(**(fields | {"seed": seed})),
+                            abc_sampling=abc_sampling, cancelled=cancelled, on_token=on_token)
+        if cancelled():
+            raise InterruptedError("Cancelled while the score was written")
+        score = plan.abc if isinstance(plan.abc, str) and plan.abc.strip() else None
+        if score and not plan.truncated:
+            return adapter.song_request(**fields, abc=score)
+        first = first or score
+    # Without any score the engine writes its own while making the song.
+    return adapter.song_request(**fields, abc=first)
+
+
 class Engine:
     """One loaded pipeline, reused for every song with the same model folder."""
 
@@ -377,7 +402,7 @@ class Engine:
             pipe = self.loaded(adapter, gguf_engine, request, report)
             if cancelled():
                 raise InterruptedError("Cancelled before generation")
-            song_request = adapter.song_request(
+            fields = dict(
                 style=style, lyrics=lyrics, cot="full",
                 seed=request["seed"] if "seed" in request else secrets.randbelow(2**31),
                 cfg_scale=cfg_scale(request.get("styleInfluence", 50)), id=request["workId"],
@@ -406,11 +431,16 @@ class Engine:
                 from yue2_groove import instrumental
 
                 prepared = instrumental.prepare(
-                    pipe, song_request, abc_sampling=abc_sampling, cancelled=cancelled,
-                    on_token=on_token, retries=INSTRUMENTAL_REPLANS,
+                    pipe, adapter.song_request(**fields), abc_sampling=abc_sampling,
+                    cancelled=cancelled, on_token=on_token, retries=INSTRUMENTAL_REPLANS,
                 )
                 instrumental.save(prepared, work)
                 song_request = prepared.request
+            else:
+                song_request = with_finished_score(
+                    adapter, pipe, fields, abc_sampling=abc_sampling, cancelled=cancelled,
+                    on_token=on_token,
+                )
             semantic = adapter.sampling(**(SEMANTIC_SAMPLING | {
                 "temperature": semantic_temperature(request.get("weirdness", 50))}))
             semantic = fit_semantic_budget(adapter, gguf_engine, pipe, song_request,

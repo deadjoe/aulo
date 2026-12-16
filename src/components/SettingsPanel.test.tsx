@@ -343,8 +343,8 @@ describe("Settings › Help & About", () => {
   it("opens the licenses of everything in Aulo", async () => {
     const user = userEvent.setup();
     const props = open("about");
-    await user.click(screen.getByText("Thanks and licenses"));
-    await user.click(screen.getByRole("button", { name: "Open all licenses" }));
+    await user.click(screen.getByText("Credits"));
+    await user.click(screen.getByRole("button", { name: "View licenses" }));
     expect(models.openThirdPartyNotices).toHaveBeenCalledOnce();
     expect(props.warn).not.toHaveBeenCalled();
   });
