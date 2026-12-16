@@ -625,7 +625,7 @@ function AboutSection({
         </button>
       </Row>
       <details className="settings-credits">
-        <summary>Thanks and licenses</summary>
+        <summary>Credits</summary>
         <dl>
           {CREDITS.map(([name, text]) => (
             <div key={name}>
@@ -643,7 +643,7 @@ function AboutSection({
             )
           }
         >
-          Open all licenses
+          View licenses
         </button>
       </details>
     </>
