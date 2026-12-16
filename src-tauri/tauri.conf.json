@@ -45,6 +45,7 @@
     "resources": {
       "lame/lib/": "lame/",
       "lame/COPYING": "lame/COPYING.txt",
+      "lame/COPYING.LGPL-2.1": "lame/COPYING.LGPL-2.1.txt",
       "notices/third-party-notices.txt": "third-party-notices.txt"
     },
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],

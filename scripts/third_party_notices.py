@@ -29,6 +29,16 @@ TARGETS = ("aarch64-apple-darwin", "x86_64-pc-windows-msvc")
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|unlicense|notice|copyright)", re.IGNORECASE)
 RULE = "=" * 80
 
+# Crates under MIT alone that leave the license text out, with the copyright line of their
+# project. Look it up in the project's repository; never make one up.
+MIT_HOLDERS = {
+    # https://github.com/wravery/webview2-rs/blob/main/LICENSE
+    **dict.fromkeys(("webview2-com", "webview2-com-macros", "webview2-com-sys"),
+                    "2021 Bill Avery"),
+    # https://github.com/madsmtm/objc2 has no license text or copyright line; this is its author.
+    **dict.fromkeys(("block2", "objc2", "objc2-encode", "objc2-foundation"), "Mads Marquart"),
+}
+
 MIT = """MIT License
 
 Copyright (c) {holder}
@@ -129,13 +139,12 @@ def notices() -> str:
         found = carried[p["id"]]
         if not found:
             # The crate names its license but leaves the text out.
-            holder = ", ".join(re.sub(r"\s*<.*?>", "", a) for a in p["authors"])
             if "MPL-2.0" in license_id:
                 found = [standard(carried, "MPL-2.0")]
             elif "Apache-2.0" in license_id:
                 found = [apache]
-            elif license_id == "MIT":
-                found = [MIT.format(holder=holder or f"the {p['name']} authors").strip()]
+            elif license_id == "MIT" and p["name"] in MIT_HOLDERS:
+                found = [MIT.format(holder=MIT_HOLDERS[p["name"]]).strip()]
             elif license_id == "BSD-3-Clause" and p["name"] == "alloc-stdlib":
                 # Part of the same project as brotli, whose license it shares.
                 found = next(carried[q["id"]] for q in rust if q["name"] == "alloc-no-stdlib")
@@ -159,7 +168,8 @@ def notices() -> str:
                        ("YUE2 // GROOVE (notice)", "groove")]:
         texts.add(name, [read(TEXTS / f"{file}.txt")])
     texts.add("YuE2, YUE2 // GROOVE, tokenizers", [apache])
-    texts.add("LAME 4.0", [read(ROOT / "src-tauri" / "lame" / "COPYING")])
+    texts.add("LAME 4.0", [read(ROOT / "src-tauri" / "lame" / name)
+                           for name in ("COPYING.LGPL-2.1", "COPYING")])
 
     return f"""THIRD-PARTY SOFTWARE IN AULO
 
@@ -169,13 +179,18 @@ Written by scripts/third_party_notices.py; the license texts follow the lists.
 
 LAME, THE MP3 ENCODER
 
-Aulo uses LAME 4.0 (https://lame.sourceforge.io) to make MP3 files. LAME is under the GNU
-Library General Public License, version 2 or later. Aulo ships it unmodified, as a library
-of its own that you can replace with your own build of LAME:
+Aulo uses LAME 4.0 (https://lame.sourceforge.io) to make MP3 files. Most of LAME is under the
+GNU Library General Public License, version 2 or later, and its gain analysis under the GNU
+Lesser General Public License, version 2.1 or later. Aulo distributes all of it under the
+GNU Lesser General Public License, version 2.1. It is unmodified and a library of its own,
+which you can replace with your own build of LAME:
 
   macOS:    Aulo.app/Contents/Resources/lame/libmp3lame.dylib
             (then sign the app again: codesign --force --deep --sign - Aulo.app)
   Windows:  lame\\mp3lame.dll in the folder Aulo is installed in
+
+You may modify Aulo for your own use to work with a changed LAME, and reverse engineer it to
+debug such changes.
 
 Source: https://downloads.sourceforge.net/project/lame/lame/4.0/lame-4.0.tar.gz, and with
 Aulo's build settings in https://github.com/deadjoe/aulo/tree/main/src-tauri/lame

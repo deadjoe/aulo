@@ -42,7 +42,7 @@ jobs:
       - name: Check the app carries LAME and the third-party notices
         run: |
           cd src-tauri/target/release/bundle/macos/Aulo.app/Contents/Resources
-          ls -l lame/libmp3lame.dylib lame/COPYING.txt third-party-notices.txt
+          ls -l lame/libmp3lame.dylib lame/COPYING.txt lame/COPYING.LGPL-2.1.txt third-party-notices.txt
       - name: Audit the engine in the final app bundle
         run: >-
           python3 scripts/check_engine.py
