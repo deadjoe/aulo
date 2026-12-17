@@ -134,7 +134,7 @@ pub struct Work {
     /// How long a song usually takes on this computer, known once one has been made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_ms: Option<u64>,
-    /// The engine that made this song (`plan::Engine::name`). Engines differ in speed,
+    /// The engine that made this song (`plan::Engine::pace`). Engines differ in speed,
     /// so only songs made by the same one say how long the next will take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
