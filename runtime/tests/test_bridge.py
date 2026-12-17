@@ -541,6 +541,28 @@ class FailureReasonTests(unittest.TestCase):
                          "models_damaged")
         self.assertEqual(reason(RuntimeError("boom")), "unknown")
 
+    def test_what_yue2_cpp_says_about_damaged_files_and_memory(self):
+        # What dda3571-g1 printed for a cut-off, an overwritten, an empty and a missing
+        # file; GROOVE passes on the first FATAL line, or else the last lines.
+        for said in [
+            "'/models/gguf/YuE2-3B-Q8_0.gguf' is truncated or corrupt",
+            "gguf_init_from_reader: invalid magic characters: ',?F?', expected 'GGUF'\n"
+            "[BPE] Failed to open /models/gguf/YuE2-3B-Q8_0.gguf",
+            "gguf_init_from_reader: failed to read magic\n"
+            "[BPE] Failed to open /my models/gguf/YuE2-3B-Q8_0.gguf",
+            "gguf_init_from_file: failed to open GGUF file '/models/gguf/YuE2-3B-Q8_0.gguf'",
+            "cannot load /models/gguf/YuE2-Vae-F32.gguf",
+        ]:
+            error = RuntimeError(f"yue-synth failed (exit 1): {said}")
+            self.assertEqual(bridge.failure_reason(error), "models_damaged", said)
+        # Its source's words for a full memory.
+        for said in ["failed to allocate KV cache", "graph alloc failed for T_lat=4096",
+                     "OOM allocating graph context (1024 bytes) for T=512",
+                     "command buffer 0 failed with status 5\nerror: Insufficient Memory "
+                     "(00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)"]:
+            error = RuntimeError(f"yue-synth failed (exit 1): {said}")
+            self.assertEqual(bridge.failure_reason(error), "out_of_memory", said)
+
     def test_a_cause_counts_and_a_missing_model_file_is_damage(self):
         try:
             try:

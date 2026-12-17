@@ -23,7 +23,7 @@ import threading
 import traceback
 
 PROTOCOL_VERSION = 4
-GROOVE_VERSION = "1.0.21"
+GROOVE_VERSION = "1.0.22"
 YUE_VERSION = "0.1.6"
 # One generate line at its longest (every lyric character escaped to six bytes, long
 # folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).
@@ -75,7 +75,8 @@ FAILURE_PATTERNS = (
     ("lyrics_too_long", re.compile(r"leaves no room for a song", re.I)),
     ("out_of_memory", re.compile(
         r"out of memory|OutOfMemoryError|failed to allocate|alloc_buffer|cudaMalloc failed"
-        r"|not enough memory|std::bad_alloc", re.I)),
+        r"|not enough memory|std::bad_alloc|bad_alloc error|graph alloc failed|OOM allocating"
+        r"|cannot allocate|ErrorOutOfMemory", re.I)),
     ("graphics_driver", re.compile(
         r"driver version is insufficient|cudaErrorInsufficientDriver|no CUDA-capable device"
         r"|ggml_cuda_init: failed|cudaErrorNoDevice|unsupported PTX version", re.I)),
@@ -83,7 +84,8 @@ FAILURE_PATTERNS = (
     ("engine_damaged", re.compile(r"no prebuilt yue2\.cpp|yue2\.cpp binaries", re.I)),
     ("models_damaged", re.compile(
         r"model folder is incomplete|no safetensors weights|SafetensorError|HeaderTooLarge"
-        r"|gguf_init_from_file|failed to load model", re.I)),
+        r"|gguf_init_from_|is truncated or corrupt|failed to open \S.*\.gguf"
+        r"|failed to parse \S.*\.gguf|cannot load .*\.gguf", re.I)),
 )
 
 

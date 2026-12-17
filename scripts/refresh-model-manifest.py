@@ -38,7 +38,7 @@ manifest = {
     'schemaVersion': 1,
     'id': 'yue2-source-v1',
     'label': 'YuE2 music models',
-    'coreVersion': '1.0.21',
+    'coreVersion': '1.0.22',
     'license': 'CC BY-NC 4.0',
     'licenseUrl': 'https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE',
     'revisions': REVISIONS,

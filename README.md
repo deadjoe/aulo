@@ -4,7 +4,7 @@ Your music, your space. A local music creation app for macOS and Windows, powere
 
 ## Status
 
-**Feature-complete, in validation (0.8.x).** Aulo creates, plays, and keeps songs on the computer. The music engine ships inside the app on both macOS (Apple silicon, macOS 14 or later) and Windows (x86-64 with an NVIDIA RTX 20 series or newer card); after the setup guide prepares the music models, Create works. Version numbers follow `scripts/version.py`; 0.9 follows real-hardware Windows and 16 GB Mac tests, 1.0 is the public release.
+**Feature-complete, in validation (0.9.x).** Aulo creates, plays, and keeps songs on the computer. The music engine ships inside the app on both macOS (Apple silicon, macOS 14 or later) and Windows (x86-64 with an NVIDIA RTX 20 series or newer card); after the setup guide prepares the music models, Create works. Version numbers follow `scripts/version.py`; a test on a real 16 GB Mac is still open, 1.0 is the public release.
 
 Implemented:
 
@@ -19,7 +19,7 @@ Implemented:
 - The engine is chosen from the hardware: the GGUF engine on every supported Mac and Windows PC; Macs with less than 16 GB, NVIDIA cards older than the RTX 20 series, and drivers too old for the engine are told so during setup. Each computer downloads only its engine's set of models, and never keeps two.
 - Settings (⌘,): notifications when a song is ready, whether Aulo stays ready between songs or frees its memory, storage use with Empty Trash and an optional 30-day automatic empty, the music models (check, download, remove), a placeholder for connecting the user's existing AI assistant, and a problem report that leaves out everything the person wrote.
 
-Installers: `package-macos.yml` builds the DMG and `package-windows.yml` the NSIS installer (silently installed, probed and uninstalled on the runner), on a pushed `v*` tag or a manual run. The Windows installer has not yet been tried on a real NVIDIA PC.
+Installers: `package-macos.yml` builds the DMG and `package-windows.yml` the NSIS installer (silently installed, probed and uninstalled on the runner), on a pushed `v*` tag or a manual run. The Windows installer is tested on an RTX 2070 8 GB PC.
 
 Not implemented: cover/edit integration, agent connection, signed installers, or update notices and automatic updates. See the [engine integration boundary](docs/ENGINE.md).
 
@@ -55,7 +55,7 @@ For a local, unsigned macOS development bundle:
 npm run tauri build -- --debug --bundles app
 ```
 
-Production distribution requires signing, notarization where applicable, and platform testing. No public release workflow is configured.
+Production distribution requires signing, notarization where applicable, and platform testing. The installers on the GitHub releases are not signed or notarized, and publishing a release is a manual step.
 
 ### Versions
 
@@ -81,7 +81,7 @@ npm run engine
 npm run bundle -- --bundles app,dmg
 ```
 
-Debug builds use `src-tauri/engine` when it exists, or an existing GROOVE 1.0.21 environment via `AULO_DEV_PYTHON=/absolute/path/to/python npm run desktop`. Release builds use only the engine inside the app.
+Debug builds use `src-tauri/engine` when it exists, or an existing GROOVE 1.0.22 environment via `AULO_DEV_PYTHON=/absolute/path/to/python npm run desktop`. Release builds use only the engine inside the app.
 
 ## Product boundaries
 

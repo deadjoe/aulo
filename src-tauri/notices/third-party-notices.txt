@@ -27,7 +27,7 @@ THE MUSIC ENGINE
 
   YuE2 0.1.6: Apache-2.0
     https://github.com/multimodal-art-projection/YuE
-  YUE2 // GROOVE 1.0.21: Apache-2.0
+  YUE2 // GROOVE 1.0.22: Apache-2.0
     https://github.com/deadjoe/yue2_groove
   yue2.cpp, ggml, yyjson, llamafile's sgemm: MIT
     https://github.com/ServeurpersoCom/yue2.cpp
