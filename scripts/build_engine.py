@@ -24,11 +24,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.20"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.21"
 # 0.1.6 as relicensed under Apache-2.0. Its runtime files are those of the yue2-v0.1.6 tag,
 # which is still under CC BY-NC 4.0.
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@fbd00cca9aaaa2c0601b65b992921367642b8d5e"
-GROOVE_VERSION = "1.0.20"
+GROOVE_VERSION = "1.0.21"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
@@ -54,14 +54,15 @@ EXTRAS = ["gguf>=0.10"]
 LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
-# release. Every Mac and Windows PC uses it. GROOVE 1.0.20 still pins e8b39f7:
-# the same source as 1.0.10's assets, rebuilt by its release workflow.
-YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.20"
+# release. Every Mac and Windows PC uses it. The name is an upstream commit and the set of
+# GROOVE's patches on it (engine/yue2cpp there).
+YUE2CPP_VERSION = "dda3571-g1"
+YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.21"
 YUE2CPP_ASSETS = {
-    "darwin": ("yue2cpp-e8b39f7-macos-arm64-metal.tar.gz",
-               "6e51856e40a6573c16adb2c65e0777f975fe7a2c888cafb8236db47d6794a96f"),
-    "win32": ("yue2cpp-e8b39f7-windows-x64.zip",
-              "8db345de8ed98119aa1dc8656703b0ab74042124facdf0da33ed767c0e4702e3"),
+    "darwin": (f"yue2cpp-{YUE2CPP_VERSION}-macos-arm64-metal.tar.gz",
+               "1abe32bd9b8d721bc7ec2a2198dcc1fd2442fba6e7fea3276063e2c95c8b3c16"),
+    "win32": (f"yue2cpp-{YUE2CPP_VERSION}-windows-x64.zip",
+              "ac70d532ef49b3ff1a959d80eb32300c5d34e451c569e1be332c6f11b49230b6"),
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")
