@@ -220,7 +220,7 @@ impl SongService {
         // Looked at before the song list is held: finding the plan may look at the GPU.
         let plan = crate::plan::current().ok();
         let longest = plan.map(|p| p.max_song_seconds());
-        let made_by = plan.map(|p| p.engine.name());
+        let made_by = plan.map(|p| p.engine.pace());
         let (request, seed, expected) = {
             let state = self.0 .0.held();
             let work = state.works.iter().find(|w| w.id == id).ok_or("unknown")?;

@@ -32,6 +32,16 @@ impl Engine {
             Self::Gguf => "gguf",
         }
     }
+
+    /// What a song records as its engine, for the time the next one should take. It
+    /// changes whenever an engine becomes much faster or slower, so that songs made
+    /// before say nothing about it: up to Aulo 0.9.2 the GGUF engine recorded "gguf".
+    pub fn pace(self) -> &'static str {
+        match self {
+            Self::Torch => "torch",
+            Self::Gguf => "gguf-abm3",
+        }
+    }
 }
 
 /// The context limit yue2.cpp uses on 8 GB machines (GROOVE's SMALL_CARD_MAX_SEQ):

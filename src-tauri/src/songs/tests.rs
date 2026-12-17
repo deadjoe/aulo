@@ -813,6 +813,14 @@ fn another_engines_pace_never_sets_the_expected_time() {
         Some(500_000)
     );
     assert_eq!(typical_run_ms(&works, Some("gguf")), Some(600_000));
+    // The same engine after it became much faster starts over too.
+    let faster = crate::plan::Engine::Gguf.pace();
+    assert_eq!(expected_run_ms(&works, Some(faster), &ask, None), None);
+    works.push(made(60_000_000, faster, 240.0, 180_000));
+    assert_eq!(
+        expected_run_ms(&works, Some(faster), &ask, None),
+        Some(150_000)
+    );
 }
 
 #[test]

@@ -64,7 +64,7 @@ def check(root: Path) -> dict:
     help_result = subprocess.run([str(synth), "--help"], capture_output=True,
                                  text=True, timeout=60)
     # This pinned yue2.cpp prints usage and returns 1 even for --help.
-    if help_result.returncode not in (0, 1) or "yue2.cpp e8b39f7" not in (
+    if help_result.returncode not in (0, 1) or f"yue2.cpp {build_engine.YUE2CPP_VERSION} " not in (
             help_result.stdout + help_result.stderr):
         raise RuntimeError("The packaged yue-synth executable could not load its libraries")
     result = subprocess.run([python, "-I", "-B", str(bridge)],
