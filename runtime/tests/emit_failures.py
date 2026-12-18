@@ -7,7 +7,7 @@ from test_bridge import WORK_ID, bridge
 
 errors = [
     "leaves no room for a song", "CUDA out of memory", "cudaErrorInsufficientDriver",
-    "failed to load model", "no prebuilt yue2.cpp", "non-ASCII characters", "unexpected",
+    "model.gguf' is truncated or corrupt", "no prebuilt yue2.cpp", "non-ASCII characters", "unexpected",
 ]
 assert {reason for reason, _ in bridge.FAILURE_PATTERNS} <= {
     bridge.failure_reason(RuntimeError(error)) for error in errors

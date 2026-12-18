@@ -1,5 +1,14 @@
 # Validation record
 
+## GROOVE 1.0.22 and a check of every link to it — 2026-12-18
+
+- GROOVE 1.0.22 records in a song's `config.json` how each part was rendered, and any fallback from abm3 to midpoint. The yue2.cpp build (`dda3571-g1`), the models, the dependency locks and the YuE2 commit do not change, so nothing is downloaded again.
+- Compared with GROOVE's source: versions, yue2.cpp files, YuE2 commit, dependency overrides and locks, sampling defaults (only the score's room differs, 5000 tokens instead of 4096, on purpose), ODE steps, memory guards, the small context, the calls the bridge makes, the files GROOVE leaves with a song, and licence texts.
+- Fixed: a cut-off, overwritten or empty model file was reported as an unknown failure, because the patterns did not match what yue2.cpp prints. It now asks for the models to be checked. Seen with a cut-off and an overwritten GGUF file through the bridge and the built engine; the new out-of-memory texts are taken from yue2.cpp and its ggml, not from a real failure.
+- Fixed: `YUE2_GROOVE_*` settings of a person's own GROOVE no longer reach Aulo's engine. The engine build now fails if GROOVE wants another yue2.cpp version, small context or lyric timing format than Aulo.
+- Real songs with the bridge and the rebuilt macOS engine on a 64 GB M1 Max: a 2:17 song in 133 s and its 24 lyric lines in 16 s, a 3:49 song in 240 s, a 2:30 instrumental in 148 s, and a song stopped while rendering (0.6 s, no process left). With the 8 GB context the 3:49 song was rendered in two parts. No fallback in any of them.
+- Not tried yet: the packaged apps, and Windows.
+
 ## Scores that finish — 2026-12-16
 
 - YuE2 writes a score before it sings. At GROOVE's 4096-token limit, 6 of 24 scores for a 59-line song were cut off, and none of 48 for three shorter songs. Given more room, all 6 ended by themselves 25 to 129 tokens later. Aulo never checked this for sung songs; instrumentals already did.

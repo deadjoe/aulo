@@ -112,7 +112,7 @@ struct Probe {
 /// The YUE2 // GROOVE and YuE2 releases Aulo is built and tested with. The engine build,
 /// the bridge and the model manifests name the same releases; a test keeps them in step,
 /// so a groove upgrade cannot leave one of them behind.
-pub const GROOVE_VERSION: &str = "1.0.21";
+pub const GROOVE_VERSION: &str = "1.0.22";
 pub const YUE_VERSION: &str = "0.1.6";
 
 fn parse_probe(bytes: &[u8]) -> Result<EngineStatus, String> {
@@ -204,6 +204,13 @@ pub fn bridge_script() -> std::io::Result<tempfile::NamedTempFile> {
 /// A bridge process with no shell, no inherited Python configuration and no network.
 pub fn bridge_command(python: &Path, script: &Path) -> Command {
     let mut command = Command::new(python);
+    // A GROOVE of the person's own may have its settings in the environment (a solver, a
+    // smaller context); Aulo's engine takes only the ones set below.
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("YUE2_GROOVE_") {
+            command.env_remove(name);
+        }
+    }
     command
         // -I ignores every PYTHON* variable, so these settings are flags: never write
         // bytecode into the read-only, signed engine (-B), and speak UTF-8 on every
@@ -353,7 +360,6 @@ mod tests {
         }
         assert!(build.contains(&format!("GROOVE_VERSION = \"{GROOVE_VERSION}\"")));
         assert!(build.contains(&format!("YUE2_VERSION = \"{YUE_VERSION}\"")));
-        assert!(build.contains(&format!("releases/download/v{GROOVE_VERSION}\"")));
         let refresh = read("scripts/refresh-model-manifest.py");
         assert!(refresh.contains(&format!("'coreVersion': '{GROOVE_VERSION}'")));
         for manifest in [
@@ -367,13 +373,23 @@ mod tests {
 
     use super::*;
 
-    const GOOD: &str = r#"{"protocolVersion":4,"event":"probe","engineVersion":"1.0.21","yueVersion":"0.1.6","device":"mps","backend":"torch"}"#;
+    const GOOD: &str = r#"{"protocolVersion":4,"event":"probe","engineVersion":"1.0.22","yueVersion":"0.1.6","device":"mps","backend":"torch"}"#;
 
     #[test]
     fn the_engine_never_writes_bytecode_and_always_speaks_utf8() {
         let command = bridge_command(Path::new("python3"), Path::new("bridge.py"));
         let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
         assert_eq!(args, ["-I", "-B", "-X", "utf8", "bridge.py"]);
+    }
+
+    #[test]
+    fn a_groove_setting_on_the_computer_does_not_reach_the_engine() {
+        std::env::set_var("YUE2_GROOVE_TEST_STRAY", "1");
+        let command = bridge_command(Path::new("python3"), Path::new("bridge.py"));
+        std::env::remove_var("YUE2_GROOVE_TEST_STRAY");
+        let value = |name: &str| command.get_envs().find(|(k, _)| *k == name).map(|(_, v)| v);
+        assert_eq!(value("YUE2_GROOVE_TEST_STRAY"), Some(None));
+        assert_eq!(value("YUE2_GROOVE_GGUF_QUANT"), Some(Some("Q8_0".as_ref())));
     }
 
     #[cfg(unix)]
@@ -432,7 +448,7 @@ mod tests {
     fn rejects_noise_wrong_versions_and_unknown_backends() {
         for bad in [
             format!("log\n{GOOD}"),
-            GOOD.replace("1.0.21", "1.0.22"),
+            GOOD.replace("1.0.22", "1.0.21"),
             GOOD.replace("\"torch\"", "\"vllm\""),
             GOOD.replace("\"probe\"", "\"completed\""),
             GOOD.replace(":4,", ":3,"),

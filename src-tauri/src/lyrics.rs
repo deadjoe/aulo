@@ -3,8 +3,8 @@
 //! GROOVE times a finished song's lyric lines from YuE2's own attention while it sang
 //! (`yue2_groove.lyric_timing`, run by the engine's `lyrics` command). The answer is
 //! saved beside the song as `lyrics-timing.json` and reused for every later video.
-//! Only the PyTorch engine can time lyrics for now; GGUF needs yue2.cpp to report
-//! attention first.
+//! The pass runs in PyTorch on the GGUF file's own layers (GROOVE's `gguf_lyric_model`),
+//! so Windows, whose PyTorch has no GPU, cannot time lyrics yet.
 use crate::songs::{SongRequest, SongService, SongState};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, time::Duration};

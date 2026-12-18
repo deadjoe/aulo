@@ -24,11 +24,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.21"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.22"
 # 0.1.6 as relicensed under Apache-2.0. Its runtime files are those of the yue2-v0.1.6 tag,
 # which is still under CC BY-NC 4.0.
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@fbd00cca9aaaa2c0601b65b992921367642b8d5e"
-GROOVE_VERSION = "1.0.21"
+GROOVE_VERSION = "1.0.22"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
@@ -54,8 +54,10 @@ EXTRAS = ["gguf>=0.10"]
 LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
-# release. Every Mac and Windows PC uses it. The name is an upstream commit and the set of
-# GROOVE's patches on it (engine/yue2cpp there).
+# releases. Every Mac and Windows PC uses it. The name is an upstream commit and the set of
+# GROOVE's patches on it (engine/yue2cpp there). Each GROOVE release builds it again, so the
+# files stay those of the release that brought this version, tested on real computers;
+# describe() checks that the installed GROOVE still wants this version.
 YUE2CPP_VERSION = "dda3571-g1"
 YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.21"
 YUE2CPP_ASSETS = {
@@ -259,6 +261,13 @@ def describe(prefix: Path) -> dict:
     if sys.platform == "win32" and versions["cuda"] is not None:
         raise SystemExit("the Windows engine must use CPU-only Torch; GGUF brings its own CUDA")
     versions.pop("cuda")
+    # What Aulo repeats from GROOVE: the yue2.cpp version, the small context (plan.rs) and the
+    # lyric timing file (lyrics.rs).
+    subprocess.run([python, "-I", "-B", "-c", "from yue2_groove import gguf_engine, lyric_timing;"
+                    "found = (gguf_engine.YUE2CPP_PIN, gguf_engine.SMALL_CARD_MAX_SEQ,"
+                    " lyric_timing.FILE, lyric_timing.FORMAT);"
+                    f"assert found == ({YUE2CPP_VERSION!r}, 12288, 'lyrics-timing.json', 1), found"],
+                   check=True, env=quiet)
     # The adapter must import without the web UI being installed.
     subprocess.run([python, "-I", "-B", "-c", "from yue2_groove import adapter, gguf_engine, lyric_timing;"
                     "adapter._require()"], check=True, env=quiet)
