@@ -1,5 +1,13 @@
 # Validation record
 
+## Style influence 50 renders at guidance 2.25 — 2026-12-21
+
+- The default Style influence now asks for guidance 2.25 instead of 1.5; Strict is 3.0 instead of 2.0. Nothing else changes: same GROOVE 1.0.22, yue2.cpp build, models and locks.
+- Chosen from a blind test with the bundled engine: nine detailed styles, guidance 1.5, 2.25, 3, 4.5 and 6, two takes each with the same scores. 2.25 followed the description best (0.753 against 0.713 for 1.5; better in 8 of 9 styles, mostly in instruments). Lyrics heard, variety within a song and loudness range showed no measurable loss. 3.0 was no better and made takes more alike; 6.0 lost about a fifth of the loudness range. A judge model listened (Qwen3-Omni, examined on real clips first); musical quality was not judged.
+- Generation time per second of audio is unchanged (paired, within 2%): guidance was already on at 1.5, so the work per song is the same, and so is memory.
+- Real songs with the bridge and the macOS engine on a 64 GB M1 Max: a 2:17 sung song at the default in 132 s (133 s before), its request and `config.json` record guidance 2.25. Instrumentals: GROOVE's 12 instrumental styles at the old and the new guidance, same seed per style, judged blind for any voice in four 30-second windows: a voice in 6 of 12 at both, in 18 of 48 windows at both. Style by style it moved both ways (smooth jazz lost its voice, synth pop gained a little), so instrumentals keep the same guidance as sung songs. Render times matched.
+- Not tried yet: the packaged apps, and Windows.
+
 ## GROOVE 1.0.22 and a check of every link to it — 2026-12-18
 
 - GROOVE 1.0.22 records in a song's `config.json` how each part was rendered, and any fallback from abm3 to midpoint. The yue2.cpp build (`dda3571-g1`), the models, the dependency locks and the YuE2 commit do not change, so nothing is downloaded again.
