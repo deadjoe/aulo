@@ -42,7 +42,7 @@ The bridge maps the controls onto GROOVE's documented recipes ([GENERATION_CREAT
 
 | Control                       | Engine value                                                                                                                                              |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Style influence 0 / 50 / 100  | CFG unguided / 1.5 / 2.0                                                                                                                                  |
+| Style influence 0 / 50 / 100  | CFG unguided / 2.25 / 3.0                                                                                                                                 |
 | Weirdness 0 / 50 / 100        | Semantic temperature 0.85 / 1.0 / 1.25                                                                                                                    |
 | Voice female / male           | `female vocal` / `male vocal` added to the style; style parts naming a voice of the other gender are dropped                                              |
 | Instrumental                  | GROOVE's INSTRUMENTAL (upstream's yue2-music skill recipe): the score is planned, its Vocal line moves to the instrument part, and that score is rendered |
