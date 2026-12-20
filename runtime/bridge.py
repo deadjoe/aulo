@@ -122,8 +122,10 @@ def interpolate(value, low, middle, high):
 
 
 def cfg_scale(style_influence):
-    # 0 is upstream's unguided default (1.0); 50 is GROOVE's "stay close" recipe (1.5).
-    scale = round(interpolate(style_influence, 1.0, 1.5, 2.0), 2)
+    # 0 is upstream's unguided default (1.0). 50 is 2.25: across nine detailed styles it
+    # followed the description better than 1.5, with no measurable loss in lyrics or
+    # musical variety; 3.0 was no better and made takes more alike, 6.0 flattened dynamics.
+    scale = round(interpolate(style_influence, 1.0, 2.25, 3.0), 2)
     return None if scale == 1.0 else scale
 
 
