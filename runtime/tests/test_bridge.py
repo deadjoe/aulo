@@ -67,8 +67,8 @@ class BridgeTests(unittest.TestCase):
 
     def test_simple_controls_map_to_groove_defaults_and_recipes(self):
         self.assertIsNone(bridge.cfg_scale(0))
-        self.assertEqual(bridge.cfg_scale(50), 1.5)
-        self.assertEqual(bridge.cfg_scale(100), 2.0)
+        self.assertEqual(bridge.cfg_scale(50), 2.25)
+        self.assertEqual(bridge.cfg_scale(100), 3.0)
         self.assertEqual(bridge.semantic_temperature(50), 1.0)
         self.assertEqual(bridge.semantic_temperature(0), 0.85)
         self.assertEqual(bridge.semantic_temperature(100), 1.25)
@@ -252,7 +252,7 @@ class BridgeTests(unittest.TestCase):
                 load = adapter.load_pipeline.call_args.kwargs
                 self.assertTrue(load["local_files_only"])
                 self.assertEqual((load["backend"], load["ode_steps"]), ("torch", 32))
-                self.assertEqual(adapter.song_request.call_args.kwargs["cfg_scale"], 1.5)
+                self.assertEqual(adapter.song_request.call_args.kwargs["cfg_scale"], 2.25)
                 self.assertEqual(adapter.song_request.call_args.kwargs["seed"], 1234)
                 self.assertEqual(adapter.sampling.call_args_list[1].kwargs["temperature"], 1.25)
                 self.assertEqual(adapter.song_request.call_args.kwargs["lyrics"], "[Verse]\na line")
