@@ -48,6 +48,15 @@ jobs:
           python3 scripts/check_engine.py
           src-tauri/target/release/bundle/macos/Aulo.app/Contents/Resources/engine
           --report artifacts/engine-audit-macos.json
+      - name: Check the signature covers the whole app
+        # Runs last, so it also catches a check above that changed the bundle. The copy in the
+        # disk image is the one people download.
+        run: |
+          bundle=src-tauri/target/release/bundle
+          codesign --verify --deep --strict --verbose=2 "$bundle/macos/Aulo.app"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$bundle"/dmg/*.dmg
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/dmg/Aulo.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Aulo-macos-arm64

@@ -49,13 +49,13 @@ cargo check --locked --manifest-path src-tauri/Cargo.toml
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-For a local, unsigned macOS development bundle:
+For a local macOS development bundle:
 
 ```sh
 npm run tauri build -- --debug --bundles app
 ```
 
-Production distribution requires signing, notarization where applicable, and platform testing. The installers on the GitHub releases are not signed or notarized, and publishing a release is a manual step.
+Production distribution requires signing, notarization where applicable, and platform testing. The macOS app has an ad hoc signature: it seals the app's files, but names no developer and is not notarized. The Windows installer is not signed. Both systems therefore warn about a download. Publishing a release is a manual step.
 
 ### Versions
 
