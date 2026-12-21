@@ -37,7 +37,9 @@
   "bundle": {
     "active": true,
     "macOS": {
-      "minimumSystemVersion": "14.0"
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
     },
     "targets": "all",
     "shortDescription": "Your music, your space.",
