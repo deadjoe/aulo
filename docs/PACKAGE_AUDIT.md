@@ -36,3 +36,21 @@ These are audio durations, not generation times or performance benchmarks. All f
 The Windows baseline was extracted and inventoried; it contains no model checkpoints, generated audio, Git workspace, or `node_modules`. The reviewed removals total 51,235,463 bytes before compression. Both platform workflows publish the final per-file inventory separately from the installer, and the Windows workflow audits the copy installed by NSIS before testing uninstall. Refer to the PR's packaging runs for final CI artifact sizes and outcomes. Windows GPU generation remains a manual test on the owner's RTX 2070 PC.
 
 Local checks: frontend tests and build; Rust tests and Clippy; bridge and packaging tests. No user-interface code changed. The installed 0.8.4 app and user library were left intact; the development engine was rebuilt in the PR worktree.
+
+# Desktop package audit — 2026-12-21
+
+## Baseline
+
+Aulo 0.9.5 (`c260385`), measured read-only on an installed copy on an M1 Max and, for Windows, from the locked wheels and GROOVE 1.0.21's yue2.cpp `dda3571-g1` archive. The macOS app is 774.6 MB in 11,923 files; its DMG is 202,797,289 bytes (UDZO, zlib). Torch is 495.5 MB of it (`libtorch_cpu.dylib` alone 386.0 MB) and stays: lyric timing for videos runs in PyTorch.
+
+## Changes
+
+- Disk image: the same app recompressed as ULMO (LZMA) was 122,025,134 bytes (−39.8%), against 155,748,365 for UDBZ and 166,201,247 for ULFO. Its first mount took 7.6 s instead of 5.1 s; an installed app is unaffected.
+- macOS duplicates: yue2.cpp's `libggml`, `libggml-base`, `libggml-cpu`, `libggml-metal` and `libggml-blas` were each three identical files (15,863,696 bytes wasted), because the archive's version links became copies. Only the name the programs load is kept.
+- Unlinked or unused runtime files: `libpython3.12.dylib` (18,057,008 bytes; `otool -L` found no file linking it, `bin/python3` is static), Tcl/Tk with `_tkinter` (7,960,550 bytes on macOS; on Windows about 6.6 MB and 1,265 files of `tcl/` plus `tcl86t.dll` and `tk86t.dll`), and CPython's `_test*` extensions.
+- Windows: `ggml-vulkan.dll` (41,037,312 bytes, about 4.8 MB compressed). Aulo only accepts NVIDIA cards of compute capability 7.5 or newer, which always use CUDA.
+- The app binary is built with link-time optimisation, one codegen unit and stripped symbols.
+
+## Not changed
+
+NVIDIA's `cublasLt64_12.dll` (674.7 MB), `cublas64_12.dll` (113.7 MB) and `ggml-cuda.dll` (165.8 MB) make up most of the Windows installer. They are redistributed unmodified and `cublas64_12.dll` imports `cublasLt64_12.dll`, so they stay. Windows' CPU-only PyTorch (about 500 MB installed) is imported only because `yue2.pipeline`, which the GGUF path uses for its plan object, imports torch at the top; removing it needs a GROOVE change first. Precompiled bytecode (57.4 MB on macOS) stays, since it saves compiling at every start and is already limited to modules the engine imports.

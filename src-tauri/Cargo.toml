@@ -9,6 +9,12 @@ edition = "2021"
 name = "aulo_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Smaller, faster release builds: whole-program optimisation and no symbol tables.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 cc = "1"

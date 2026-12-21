@@ -7,12 +7,35 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 
 import build_engine
+
+
+# Below this, identical files are normal (package markers, small data files).
+DUPLICATE_BYTES = 1_000_000
+
+
+def duplicated_files(root: Path) -> list[list[str]]:
+    """Groups of identical files of 1 MB or more: links that bundling turned into copies."""
+    by_size: dict[int, list[Path]] = {}
+    for path in root.rglob("*"):
+        if path.is_file() and not path.is_symlink() and path.stat().st_size >= DUPLICATE_BYTES:
+            by_size.setdefault(path.stat().st_size, []).append(path)
+    groups = []
+    for paths in by_size.values():
+        if len(paths) < 2:
+            continue
+        by_hash: dict[str, list[str]] = {}
+        for path in paths:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            by_hash.setdefault(digest, []).append(path.relative_to(root).as_posix())
+        groups.extend(sorted(same) for same in by_hash.values() if len(same) > 1)
+    return sorted(groups)
 
 
 def check(root: Path) -> dict:
@@ -26,6 +49,11 @@ def check(root: Path) -> dict:
     else:
         forbidden.append(prefix / "Scripts")
         forbidden.extend(prefix.rglob("*.lib"))
+    for pattern in build_engine.PRUNE_RUNTIME[build_engine.runtime_platform(prefix)]:
+        forbidden.extend(prefix.glob(pattern))
+    platform = "win32" if os.name == "nt" else "darwin"
+    forbidden.extend(root / "yue2cpp" / name
+                     for name in build_engine.YUE2CPP_UNUSED_LIBRARIES.get(platform, ()))
     leftovers = [str(p.relative_to(root)) for p in forbidden if p.exists() or p.is_symlink()]
     if leftovers:
         raise RuntimeError(f"Unused build resources in the shipped engine: {leftovers}")
@@ -44,6 +72,9 @@ def check(root: Path) -> dict:
             if "site-packages" in relative.parts:
                 index = relative.parts.index("site-packages")
                 packages[relative.parts[index + 1]] += size
+    duplicates = duplicated_files(root)
+    if duplicates:
+        raise RuntimeError(f"Identical copies of large files in the shipped engine: {duplicates}")
     versions = build_engine.describe(prefix)
     recorded = json.loads((root / "engine.json").read_text(encoding="utf-8"))
     if recorded != versions:

@@ -42,8 +42,12 @@ class PackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             prefix = Path(directory)
             build.site_packages(prefix).mkdir(parents=True)
-            keep = ["python.exe", "python312.dll", "DLLs/_ssl.pyd", "DLLs/libcrypto-3.dll"]
-            remove = ["Scripts/hf.exe", "Scripts/torchrun.exe", "libs/python312.lib"]
+            keep = ["python.exe", "python312.dll", "vcruntime140.dll", "DLLs/_ssl.pyd",
+                    "DLLs/_ctypes.pyd", "DLLs/libcrypto-3.dll"]
+            remove = ["Scripts/hf.exe", "Scripts/torchrun.exe", "libs/python312.lib",
+                      "tcl/tcl8.6/init.tcl", "tcl/tk8.6/tk.tcl", "DLLs/tcl86t.dll",
+                      "DLLs/tk86t.dll", "DLLs/_tkinter.pyd", "DLLs/_testcapi.pyd",
+                      "DLLs/_ctypes_test.pyd", "include/Python.h"]
             for name in keep + remove:
                 path = prefix / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,6 +79,83 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual([p.name for p in bin_dir.iterdir()], ["python3"])
             build.prune(prefix)
             self.assertEqual(python.read_bytes(), b"standalone interpreter")
+
+    @unittest.skipIf(os.name == "nt", "macOS standalone Python layout")
+    def test_tk_tests_and_the_unlinked_libpython_are_removed_on_macos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            prefix = Path(directory)
+            site = build.site_packages(prefix)
+            site.mkdir(parents=True)
+            stdlib = site.parent
+            keep = ["bin/python3", "lib/python3.12/lib-dynload/_ssl.cpython-312-darwin.so",
+                    "lib/python3.12/lib-dynload/_ctypes.cpython-312-darwin.so",
+                    "lib/python3.12/threading.py", "lib/python3.12/encodings/utf_8.py"]
+            remove = ["lib/libpython3.12.dylib", "lib/libtcl9.0.dylib", "lib/libtcl9tk9.0.dylib",
+                      "lib/tcl9.0/init.tcl", "lib/tcl9/9.0/http-2.10.1.tm", "lib/tk9.0/tk.tcl",
+                      "lib/itcl4.3.5/libitcl4.3.5.dylib", "lib/thread3.0.4/libthread3.0.4.dylib",
+                      "lib/pkgconfig/python3.pc",
+                      "lib/python3.12/lib-dynload/_tkinter.cpython-312-darwin.so",
+                      "lib/python3.12/lib-dynload/_testcapi.cpython-312-darwin.so",
+                      "lib/python3.12/lib-dynload/_ctypes_test.cpython-312-darwin.so"]
+            for name in keep + remove:
+                path = prefix / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            build.prune(prefix)
+            for name in keep:
+                self.assertEqual((prefix / name).read_bytes(), b"fixture", name)
+            for name in remove:
+                self.assertFalse((prefix / name).exists(), name)
+            self.assertTrue(stdlib.is_dir())
+
+    @unittest.skipIf(os.name == "nt", "symbolic links")
+    def test_each_library_keeps_one_file_under_the_name_it_is_loaded_by(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            for lib, body in (("libggml-metal", b"metal"), ("libggml", b"ggml")):
+                (folder / f"{lib}.1.2.0.dylib").write_bytes(body)
+                (folder / f"{lib}.1.dylib").symlink_to(f"{lib}.1.2.0.dylib")
+                (folder / f"{lib}.dylib").symlink_to(f"{lib}.1.dylib")
+            (folder / "yue-synth").write_bytes(b"program")
+            build.collapse_library_links(folder, {"libggml.1.dylib", "libggml-metal.1.dylib",
+                                                  "libSystem.B.dylib"})
+            self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                             ["libggml-metal.1.dylib", "libggml.1.dylib", "yue-synth"])
+            self.assertFalse(any(p.is_symlink() for p in folder.iterdir()))
+            self.assertEqual((folder / "libggml-metal.1.dylib").read_bytes(), b"metal")
+
+    @unittest.skipIf(os.name == "nt", "symbolic links")
+    def test_a_library_loaded_under_two_names_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "libggml.1.2.0.dylib").write_bytes(b"ggml")
+            (folder / "libggml.1.dylib").symlink_to("libggml.1.2.0.dylib")
+            (folder / "libggml.dylib").symlink_to("libggml.1.dylib")
+            with self.assertRaises(SystemExit):
+                build.collapse_library_links(folder, {"libggml.1.dylib", "libggml.dylib"})
+
+    def test_the_audit_finds_large_identical_copies(self):
+        check = load("check_engine")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            big = b"x" * check.DUPLICATE_BYTES
+            (root / "a").mkdir()
+            (root / "a" / "lib.1.dylib").write_bytes(big)
+            (root / "lib.1.2.0.dylib").write_bytes(big)
+            (root / "other.dylib").write_bytes(b"y" * check.DUPLICATE_BYTES)
+            (root / "small-1").write_bytes(b"z")
+            (root / "small-2").write_bytes(b"z")
+            self.assertEqual(check.duplicated_files(root),
+                             [["a/lib.1.dylib", "lib.1.2.0.dylib"]])
+
+
+def load(name):
+    import sys
+    sys.path.insert(0, str(SCRIPT.parent))
+    module_spec = importlib.util.spec_from_file_location(name, SCRIPT.parent / f"{name}.py")
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module
 
 
 if __name__ == "__main__":

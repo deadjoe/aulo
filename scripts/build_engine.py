@@ -68,6 +68,10 @@ YUE2CPP_ASSETS = {
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")
+# Aulo runs CUDA only on Windows (plan.rs accepts NVIDIA cards of compute capability 7.5+),
+# so yue2.cpp's Vulkan backend (41 MB) is never used. Its backends load as plugins, so
+# leaving one out is the same as a computer it does not apply to.
+YUE2CPP_UNUSED_LIBRARIES = {"win32": ("ggml-vulkan.dll",)}
 
 # Removed after installing: never imported for inference, or only by tooling.
 PRUNE_PACKAGES = ["pip", "setuptools", "wheel", "_distutils_hack",
@@ -80,6 +84,18 @@ PRUNE_TORCH = ["include", "share"]
 # GROOVE's desktop adapter never imports its Gradio interface. Keep examples and
 # vendor/: instrumental generation uses their score helpers and package data.
 PRUNE_GROOVE = ["webui", "static"]
+# Tk and CPython's own test extensions. tkinter itself is removed above; these are the
+# Tcl/Tk libraries and scripts behind it (about 8 MB, and 1,300 files on Windows).
+PRUNE_RUNTIME = {
+    "darwin": ["lib/libtcl*", "lib/libtk*", "lib/tcl[0-9]*", "lib/tk[0-9]*", "lib/itcl*",
+               "lib/thread[0-9]*", "lib/pkgconfig",
+               # bin/python3 has the interpreter built in; nothing links this copy (18 MB).
+               "lib/libpython*.dylib",
+               "lib/python*/lib-dynload/_tkinter*", "lib/python*/lib-dynload/_test*",
+               "lib/python*/lib-dynload/_ctypes_test*", "lib/python*/lib-dynload/xxlimited*"],
+    "win32": ["tcl", "DLLs/tcl*.dll", "DLLs/tk*.dll", "DLLs/_tkinter.pyd", "DLLs/_test*.pyd",
+              "DLLs/_ctypes_test.pyd", "DLLs/xxlimited*.pyd", "libs", "include"],
+}
 
 
 def run(*args: str, env: dict | None = None) -> None:
@@ -174,6 +190,17 @@ def prune(prefix: Path) -> None:
     for pattern in ("*.a", "*.pyi", "*.h", "*.hpp", "*.cuh"):
         for path in prefix.rglob(pattern):
             path.unlink(missing_ok=True)
+    for pattern in PRUNE_RUNTIME.get(runtime_platform(prefix), ()):
+        for path in prefix.glob(pattern):
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+
+
+def runtime_platform(prefix: Path) -> str:
+    """Which platform's standalone Python *prefix* is (it decides what is unused)."""
+    return "win32" if (prefix / "python.exe").exists() or os.name == "nt" else "darwin"
 
 
 # Imported when the engine starts and loads the model; their bytecode is kept.
@@ -238,8 +265,54 @@ def yue2cpp(out: Path, work: Path) -> None:
     for unused in YUE2CPP_UNUSED:
         for suffix in ("", ".exe"):
             (out / f"{unused}{suffix}").unlink(missing_ok=True)
+    for unused in YUE2CPP_UNUSED_LIBRARIES.get(sys.platform, ()):
+        (out / unused).unlink(missing_ok=True)
+    if sys.platform == "darwin":
+        collapse_library_links(out, linked_names(out))
     if not any((out / f"yue-synth{s}").is_file() for s in ("", ".exe")):
         raise SystemExit("the yue2.cpp archive has no yue-synth")
+
+
+def linked_names(folder: Path) -> set[str]:
+    """File names of the libraries the Mach-O files in *folder* load (``otool -L``),
+    including each library's own install name."""
+    names = set()
+    for path in folder.iterdir():
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as handle:
+            magic = handle.read(4)
+        if magic not in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):  # Mach-O 64 / universal
+            continue
+        listing = subprocess.run(["otool", "-L", str(path)], check=True, capture_output=True,
+                                 text=True).stdout
+        for line in listing.splitlines()[1:]:
+            names.add(Path(line.strip().split(" (", 1)[0]).name)
+    return names
+
+
+def collapse_library_links(folder: Path, linked: set[str]) -> None:
+    """Give each library in *folder* one file under the name its users load.
+
+    yue2.cpp's archive names every library three times (libggml.dylib -> libggml.1.dylib ->
+    libggml.1.2.0.dylib). Bundling copies links as files, which shipped three identical copies
+    (16 MB). Keep the real file, under the name that is loaded, and drop the other names.
+    """
+    groups: dict[Path, set[str]] = {}
+    for path in folder.iterdir():
+        if path.is_symlink():
+            target = path.resolve(strict=True)
+            if target.parent != folder.resolve():
+                raise SystemExit(f"{path.name} points outside the yue2.cpp folder")
+            groups.setdefault(target, {target.name}).add(path.name)
+    for target, names in groups.items():
+        wanted = sorted(names & linked) or [target.name]
+        if len(wanted) > 1:
+            raise SystemExit(f"{target.name} is loaded under several names: {wanted}")
+        for name in names:
+            if (folder / name).is_symlink():
+                (folder / name).unlink()
+        target.rename(folder / wanted[0])
 
 
 def describe(prefix: Path) -> dict:
