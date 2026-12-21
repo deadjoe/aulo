@@ -38,13 +38,13 @@ Each song belongs to one workspace (My Workspace by default, chosen with Save to
 
 Managed files use `.part` staging and SHA-256 verification before promotion. The downloader accepts a valid matching HTTP range or safely restarts on a full response. Bounded requests and retries allow pause and offline recovery; pausing a pending request can take up to its 30-second timeout. Saved locations are atomically replaced. On restart, a saved success becomes unverified, not ready. User-selected files are only read and hashed.
 
-The model manifest targets the existing core version but does not prove packaged-runtime compatibility. Its hashes cover source checkpoints, tokenizer, configuration, and model notices. It does not install Python or execute model repository code. A separate runtime package and smoke test are required before enabling generation.
+Each engine has its own manifest, pinned to the files the shipped GROOVE release runs (see [engine integration](ENGINE.md)). Its hashes cover the weights, tokenizer, configuration, and model notices. Preparing models does not install Python or execute model repository code.
 
 ## Core integration
 
-Use the existing UI-independent `yue2_groove.adapter` through Aulo's thin process bridge. The Gradio runtime includes UI-facing errors and process-global task state and is not imported. No GROOVE changes are required for the initial adapter path. Aulo must not depend on Gradio routes or duplicate inference logic.
+Use the existing UI-independent `yue2_groove.adapter` through Aulo's thin process bridge. The Gradio runtime includes UI-facing errors and process-global task state and is not imported. Aulo must not depend on Gradio routes or duplicate inference logic.
 
-The future service owns model lifetime, a single GPU job queue, cancellation, progress, and artifact persistence. UI and agent clients share that service so they cannot independently load duplicate models or bypass the queue. Long operations return job identifiers; clients inspect events/status without holding a single blocking tool call open.
+The song service (`src-tauri/src/songs.rs`, `runner.rs`) owns model lifetime, the single job queue, cancellation, progress, and artifact persistence. A future agent client must use the same service so it cannot load duplicate models or bypass the queue. Long operations return job identifiers; clients inspect events/status without holding a single blocking tool call open.
 
 Use a pinned engine version and a versioned capability handshake. The service reports readiness only after runtime/model validation. Hardware recommendations alone cannot grant readiness.
 
@@ -52,7 +52,7 @@ Use a pinned engine version and a versioned capability handshake. The service re
 
 Aulo's own files (each song's `aulo.json`, `collections.json`, `settings.json`, `saved.json`, `models.json`) carry a `format` number, 1 today; files written before it existed read as 1. A later format change raises it and converts older files. Only one Aulo runs at a time; opening it again brings the open window forward. Quitting or closing the window while a song is being made asks first.
 
-The Tauri host will own the child process lifecycle and recover from crashes. The packaged runtime must not depend on users having Python, Git, or build tools. macOS and Windows need separate tested artifacts. Application, runtime, and model versions may download independently but must obey a tested compatibility manifest.
+The Tauri host owns the engine process: it starts it with the first song, starts it again after a crash, and stops it with every process it started when Aulo quits. The packaged runtime does not depend on users having Python, Git, or build tools. macOS and Windows have separate tested installers. Application, runtime, and model versions may download independently but must obey a tested compatibility manifest.
 
 Do not update a loaded engine while a job is running. Keep the previous working runtime until the replacement passes health checks. Store models and works outside the application bundle. Signing, update verification, and rollback remain future implementation work.
 

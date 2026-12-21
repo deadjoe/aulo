@@ -39,6 +39,15 @@ jobs:
               src-tauri/engine/python/bin/python3 -I runtime/bridge.py
       - name: Bundle Aulo with the engine
         run: npm run bundle -- --bundles app,dmg
+      - name: Compress the disk image with LZMA
+        # Tauri writes zlib (UDZO). LZMA (ULMO, macOS 10.15+) made 0.9.5's image 40% smaller
+        # (202.8 to 122.0 MB); the app inside is the same, it only unpacks more slowly.
+        run: |
+          dmg=$(ls src-tauri/target/release/bundle/dmg/*.dmg)
+          hdiutil convert "$dmg" -format ULMO -o "$RUNNER_TEMP/aulo-ulmo.dmg"
+          mv -f "$RUNNER_TEMP/aulo-ulmo.dmg" "$dmg"
+          hdiutil imageinfo "$dmg" | grep -q 'Format: ULMO'
+          ls -l "$dmg"
       - name: Check the app carries LAME and the third-party notices
         run: |
           cd src-tauri/target/release/bundle/macos/Aulo.app/Contents/Resources

@@ -85,7 +85,7 @@ Debug builds use `src-tauri/engine` when it exists, or an existing GROOVE 1.0.22
 
 ## Product boundaries
 
-Aulo owns the desktop experience, packaging, maintenance, and integration layer. YUE2 // GROOVE remains the source of music-generation capabilities. Aulo will consume pinned, tested releases through a versioned local service rather than copy the engine or call Gradio event handlers.
+Aulo owns the desktop experience, packaging, maintenance, and integration layer. YUE2 // GROOVE remains the source of music-generation capabilities. Aulo consumes pinned, tested GROOVE releases through its private bridge (`runtime/bridge.py`, a versioned protocol) rather than copying the engine or calling Gradio event handlers.
 
 Users should not need to understand inference backends, Python environments, GPU parameters, or model file formats. Existing capabilities do not all need visible controls.
 
