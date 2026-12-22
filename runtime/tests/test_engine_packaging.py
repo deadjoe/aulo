@@ -148,6 +148,40 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(check.duplicated_files(root),
                              [["a/lib.1.dylib", "lib.1.2.0.dylib"]])
 
+    def test_the_audit_names_windows_libraries_the_package_lacks(self):
+        check = load("check_engine")
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "yue-synth.exe").write_bytes(
+                fake_pe(["ggml.dll", "KERNEL32.dll", "MSVCP140.dll", "api-ms-win-crt-heap-l1-1-0.dll"]))
+            (folder / "ggml.dll").write_bytes(fake_pe(["VCOMP140.DLL", "nvcuda.dll"]))
+            self.assertEqual(check.pe_imports(folder / "ggml.dll"), ["VCOMP140.DLL", "nvcuda.dll"])
+            self.assertEqual(check.missing_libraries(folder),
+                             ["ggml.dll needs VCOMP140.DLL", "yue-synth.exe needs MSVCP140.dll"])
+            (folder / "msvcp140.dll").write_bytes(fake_pe(["KERNEL32.dll"]))
+            (folder / "vcomp140.dll").write_bytes(fake_pe([]))
+            self.assertEqual(check.missing_libraries(folder), [])
+
+
+def fake_pe(imports):
+    """A 64-bit PE file with one section holding an import table that names *imports*."""
+    import struct
+    data = bytearray(0x400)
+    struct.pack_into("<I", data, 0x3C, 0x40)
+    data[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<HH12xH", data, 0x44, 0x8664, 1, 240)
+    optional = 0x58
+    struct.pack_into("<H", data, optional, 0x20B)
+    if imports:
+        struct.pack_into("<I", data, optional + 112 + 8, 0x1000)  # import directory
+    struct.pack_into("<8sIIII", data, optional + 240, b".idata", 0x200, 0x1000, 0x200, 0x200)
+    names = 0x300
+    for index, name in enumerate(imports):
+        struct.pack_into("<12xI", data, 0x200 + 20 * index, 0x1000 + names - 0x200)
+        data[names:names + len(name)] = name.encode()
+        names += len(name) + 1
+    return bytes(data)
+
 
 def load(name):
     import sys
