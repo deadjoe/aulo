@@ -214,6 +214,12 @@ copyright NVIDIA Corporation, redistributed unmodified under the NVIDIA CUDA Too
 User License Agreement. They are for use by Aulo only and are not open source.
   https://docs.nvidia.com/cuda/archive/12.8.1/eula/index.html
 
+On Windows the engine also includes Microsoft Visual C++ runtime libraries (msvcp140,
+vcruntime140, concrt140, vcomp140 and their companions), copyright Microsoft Corporation,
+redistributed unmodified as Distributable Code under the Microsoft Visual Studio license
+terms, so that the engine runs without the Visual C++ Redistributable. They are not open source.
+  https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+
 The music models are downloaded separately. They are under CC BY-NC 4.0 with an additional
 permission for individual creators:
   https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE

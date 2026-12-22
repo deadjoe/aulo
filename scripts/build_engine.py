@@ -24,11 +24,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.22"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.23"
 # 0.1.6 as relicensed under Apache-2.0. Its runtime files are those of the yue2-v0.1.6 tag,
 # which is still under CC BY-NC 4.0.
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@fbd00cca9aaaa2c0601b65b992921367642b8d5e"
-GROOVE_VERSION = "1.0.22"
+GROOVE_VERSION = "1.0.23"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
@@ -55,16 +55,17 @@ LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
 # releases. Every Mac and Windows PC uses it. The name is an upstream commit and the set of
-# GROOVE's patches on it (engine/yue2cpp there). Each GROOVE release builds it again, so the
-# files stay those of the release that brought this version, tested on real computers;
-# describe() checks that the installed GROOVE still wants this version.
+# GROOVE's patches on it (engine/yue2cpp there). Each GROOVE release builds it again, so each
+# platform's files stay those of the release that last changed its package, tested on real
+# computers; describe() checks that the installed GROOVE still wants this version. Windows
+# takes 1.0.23's package, which brings the Visual C++ runtime its programs load.
 YUE2CPP_VERSION = "dda3571-g1"
-YUE2CPP_RELEASE = "https://github.com/deadjoe/yue2_groove/releases/download/v1.0.21"
+YUE2CPP_DOWNLOADS = "https://github.com/deadjoe/yue2_groove/releases/download"
 YUE2CPP_ASSETS = {
-    "darwin": (f"yue2cpp-{YUE2CPP_VERSION}-macos-arm64-metal.tar.gz",
+    "darwin": ("v1.0.21", f"yue2cpp-{YUE2CPP_VERSION}-macos-arm64-metal.tar.gz",
                "1abe32bd9b8d721bc7ec2a2198dcc1fd2442fba6e7fea3276063e2c95c8b3c16"),
-    "win32": (f"yue2cpp-{YUE2CPP_VERSION}-windows-x64.zip",
-              "ac70d532ef49b3ff1a959d80eb32300c5d34e451c569e1be332c6f11b49230b6"),
+    "win32": ("v1.0.23", f"yue2cpp-{YUE2CPP_VERSION}-windows-x64.zip",
+              "1722070d83f6947b4f83869979ededce66720d479ecec71583e47942c73b8853"),
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")
@@ -240,10 +241,10 @@ def yue2cpp(out: Path, work: Path) -> None:
     import urllib.request
     import zipfile
 
-    name, digest = YUE2CPP_ASSETS[sys.platform]
+    release, name, digest = YUE2CPP_ASSETS[sys.platform]
     archive = work / name
-    print(f"+ download {name}", flush=True)
-    urllib.request.urlretrieve(f"{YUE2CPP_RELEASE}/{name}", archive)
+    print(f"+ download {name} from {release}", flush=True)
+    urllib.request.urlretrieve(f"{YUE2CPP_DOWNLOADS}/{release}/{name}", archive)
     actual = hashlib.sha256(archive.read_bytes()).hexdigest()
     if actual != digest:
         raise SystemExit(f"{name}: checksum {actual} does not match the pinned {digest}")

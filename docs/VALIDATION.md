@@ -1,5 +1,12 @@
 # Validation record
 
+## GROOVE 1.0.23: Windows engine brings its own Visual C++ runtime — 2026-12-22
+
+- yue2.cpp's Windows programs load Microsoft's Visual C++ runtime (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` and OpenMP's `vcomp140.dll`). The package before 1.0.23 carried only NVIDIA's CUDA runtime, so `yue-synth` started only where the Visual C++ Redistributable happened to be installed (CI runners and most developer PCs, not a fresh Windows). GROOVE 1.0.23's Windows package carries those libraries, and Aulo's Windows engine now takes it. The yue2.cpp build (`dda3571-g1`), the macOS package (still 1.0.21's), the models, the dependency locks and the YuE2 commit do not change, so nothing is downloaded again.
+- `scripts/check_engine.py` reads the import table of every program and library in `engine/yue2cpp` and fails if one loads a DLL that is neither in the package nor part of Windows. Against 1.0.21's Windows package it names exactly the four missing libraries above.
+- GROOVE 1.0.23 keeps a failed yue2.cpp run's last lines beside its message; the bridge reads them, so a failed allocation that came before a model "cannot load" is reported as memory, not as damaged models.
+- Not tried yet: the packaged Windows app on a fresh Windows and on the RTX 2070.
+
 ## Style influence 50 renders at guidance 2.25 — 2026-12-21
 
 - The default Style influence now asks for guidance 2.25 instead of 1.5; Strict is 3.0 instead of 2.0. Nothing else changes: same GROOVE 1.0.22, yue2.cpp build, models and locks.
