@@ -11,6 +11,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import struct
 import subprocess
 
 import build_engine
@@ -36,6 +38,60 @@ def duplicated_files(root: Path) -> list[list[str]]:
             by_hash.setdefault(digest, []).append(path.relative_to(root).as_posix())
         groups.extend(sorted(same) for same in by_hash.values() if len(same) > 1)
     return sorted(groups)
+
+
+# What a program in yue2cpp/ may load from outside that folder: Windows' own libraries and
+# the graphics driver's. Anything else (the Visual C++ runtime, CUDA) must ship with it.
+WINDOWS_SYSTEM = re.compile(
+    r"^(kernel32|user32|advapi32|shell32|ole32|oleaut32|ws2_32|bcrypt|crypt32|shlwapi|version"
+    r"|dbghelp|ntdll|gdi32|iphlpapi|psapi|rpcrt4|setupapi|winmm|msvcrt|ucrtbase|cfgmgr32|dxgi"
+    r"|nvcuda|vulkan-1)\.dll$|^api-ms-win-|^ext-ms-", re.IGNORECASE)
+
+
+def pe_imports(path: Path) -> list[str]:
+    """The DLL names in a Windows executable's or library's import table."""
+    data = path.read_bytes()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError(f"{path.name} is not a PE file")
+    sections, optional_size = struct.unpack_from("<H12xH", data, pe + 6)
+    optional = pe + 24
+    magic = struct.unpack_from("<H", data, optional)[0]
+    directories = optional + (112 if magic == 0x20B else 96)
+    import_rva = struct.unpack_from("<I", data, directories + 8)[0]
+    table = optional + optional_size
+    spans = [struct.unpack_from("<8xII4xI", data, table + 40 * i) for i in range(sections)]
+
+    def offset(rva: int) -> int:
+        for size, address, raw in spans:
+            if address <= rva < address + max(size, 1):
+                return rva - address + raw
+        raise ValueError(f"{path.name}: address {rva:#x} is in no section")
+
+    names = []
+    if not import_rva:
+        return names
+    entry = offset(import_rva)
+    while True:
+        name_rva = struct.unpack_from("<12xI", data, entry)[0]
+        if not name_rva:
+            return names
+        start = offset(name_rva)
+        names.append(data[start:data.index(b"\0", start)].decode("ascii"))
+        entry += 20
+
+
+def missing_libraries(folder: Path) -> list[str]:
+    """Imports of the programs and libraries in *folder* found neither there nor in Windows."""
+    present = {p.name.lower() for p in folder.iterdir()}
+    missing = []
+    for path in sorted(folder.iterdir()):
+        if path.suffix.lower() not in (".exe", ".dll"):
+            continue
+        for name in pe_imports(path):
+            if name.lower() not in present and not WINDOWS_SYSTEM.match(name):
+                missing.append(f"{path.name} needs {name}")
+    return missing
 
 
 def check(root: Path) -> dict:
@@ -72,6 +128,9 @@ def check(root: Path) -> dict:
             if "site-packages" in relative.parts:
                 index = relative.parts.index("site-packages")
                 packages[relative.parts[index + 1]] += size
+    missing = missing_libraries(root / "yue2cpp")
+    if missing:
+        raise RuntimeError(f"yue2.cpp would not start on a Windows without them: {missing}")
     duplicates = duplicated_files(root)
     if duplicates:
         raise RuntimeError(f"Identical copies of large files in the shipped engine: {duplicates}")
