@@ -563,6 +563,19 @@ class FailureReasonTests(unittest.TestCase):
             error = RuntimeError(f"yue-synth failed (exit 1): {said}")
             self.assertEqual(bridge.failure_reason(error), "out_of_memory", said)
 
+    def test_a_failed_allocation_before_a_model_cannot_load_is_memory(self):
+        # GROOVE 1.0.23 names the first FATAL and keeps the run's last lines beside it.
+        error = RuntimeError("yue-synth failed (exit 1): cannot load /models/gguf/YuE2-3B-Q8_0.gguf")
+        self.assertEqual(bridge.failure_reason(error), "models_damaged")
+        error.child_tail = ["ggml_backend_cuda_buffer_type_alloc_buffer: allocating 3000 MiB "
+                            "on device 0: cudaMalloc failed: out of memory",
+                            "cannot load /models/gguf/YuE2-3B-Q8_0.gguf"]
+        self.assertEqual(bridge.failure_reason(error), "out_of_memory")
+        try:
+            raise RuntimeError("generation failed") from error
+        except RuntimeError as outer:
+            self.assertEqual(bridge.failure_reason(outer), "out_of_memory")
+
     def test_a_cause_counts_and_a_missing_model_file_is_damage(self):
         try:
             try:

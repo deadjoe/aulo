@@ -23,7 +23,7 @@ import threading
 import traceback
 
 PROTOCOL_VERSION = 4
-GROOVE_VERSION = "1.0.22"
+GROOVE_VERSION = "1.0.23"
 YUE_VERSION = "0.1.6"
 # One generate line at its longest (every lyric character escaped to six bytes, long
 # folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).
@@ -96,6 +96,9 @@ def failure_reason(error, model_root=None):
         chain.append(error)
         error = error.__cause__ or error.__context__
     text = "\n".join(f"{type(e).__name__}: {e}" for e in chain)
+    # GROOVE keeps a failed yue2.cpp run's last lines beside its message, which names only the
+    # first FATAL: a failed allocation before a model "cannot load" is a memory problem.
+    text += "".join(f"\n{line}" for e in chain for line in getattr(e, "child_tail", ()) or ())
     for reason, pattern in FAILURE_PATTERNS:
         if pattern.search(text):
             return reason
