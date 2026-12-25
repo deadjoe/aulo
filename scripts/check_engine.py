@@ -107,6 +107,9 @@ def check(root: Path) -> dict:
         forbidden.extend(prefix.rglob("*.lib"))
     for pattern in build_engine.PRUNE_RUNTIME[build_engine.runtime_platform(prefix)]:
         forbidden.extend(prefix.glob(pattern))
+    if build_engine.runtime_platform(prefix) == "win32":
+        # The Windows engine runs only yue2.cpp; PyTorch and its model stack stay out.
+        forbidden.extend(site / name for name in build_engine.WINDOWS_LEAVES_OUT)
     platform = "win32" if os.name == "nt" else "darwin"
     forbidden.extend(root / "yue2cpp" / name
                      for name in build_engine.YUE2CPP_UNUSED_LIBRARIES.get(platform, ()))

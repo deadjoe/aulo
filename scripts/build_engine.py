@@ -24,32 +24,37 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.23"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.24"
 # 0.1.6 as relicensed under Apache-2.0. Its runtime files are those of the yue2-v0.1.6 tag,
 # which is still under CC BY-NC 4.0.
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@fbd00cca9aaaa2c0601b65b992921367642b8d5e"
-GROOVE_VERSION = "1.0.23"
+GROOVE_VERSION = "1.0.24"
 YUE2_VERSION = "0.1.6"
 
 # GROOVE's validated replacements (its overrides/*.txt). macOS needs Torch 2.14.1
-# for the MPS attention fix. Windows runs no PyTorch model (only the GGUF engine;
-# Torch just answers device questions there), so it takes the same validated 2.14.1
-# instead of upstream's 2.10.0, which has known vulnerabilities (CVE-2025-3000,
-# CVE-2026-4538). Transformers 5.24.1 replaces YuE2's 4.57.6 pin (the last 4.x, whose
-# advisories are fixed only in 5.x) and accelerate, which YuE2 declares but never
-# imports, is left out, as in GROOVE's overrides (deadjoe/yue2_groove#21).
+# for the MPS attention fix. Transformers 5.24.1 replaces YuE2's 4.57.6 pin (the last
+# 4.x, whose advisories are fixed only in 5.x) and accelerate, which YuE2 declares but
+# never imports, is left out, as in GROOVE's overrides (deadjoe/yue2_groove#21).
+NEVER = "; sys_platform == 'never'"
+# YuE2's requirements the Windows engine does without, and the packages that would ship
+# with them; check_engine.py fails if one of these turns up in a Windows engine.
+WINDOWS_LEAVES_OUT_REQUIREMENTS = ("torch", "transformers", "huggingface-hub", "safetensors",
+                                   "accelerate")
+WINDOWS_LEAVES_OUT = ("torch", "transformers", "huggingface_hub", "safetensors", "tokenizers",
+                      "sympy", "networkx", "gguf")
 OVERRIDES = {
     "darwin": ["torch==2.14.1", "transformers==5.24.1", "huggingface-hub==1.33.0",
-               "accelerate; sys_platform == 'never'", "soundfile==0.14.0",
-               "safetensors==0.8.0"],
-    # Windows runs only the GGUF engine (yue2.cpp brings its own CUDA), so PyPI's
-    # CPU-only Torch is all it needs: about 2.5 GB less than a CUDA build.
-    "other": ["torch==2.14.1", "transformers==5.24.1", "huggingface-hub==1.33.0",
-              "accelerate; sys_platform == 'never'", "soundfile==0.14.0",
-              "safetensors==0.8.0"],
+               f"accelerate{NEVER}", "soundfile==0.14.0", "safetensors==0.8.0"],
+    # Windows runs only the GGUF engine: yue2.cpp samples and decodes with its own CUDA,
+    # and GROOVE records the run without PyTorch (from 1.0.24, adapter.TextPlan). So the
+    # model stack YuE2 declares is left out there; what stays is its tokenizer (tiktoken),
+    # numpy and soundfile.
+    "other": [f"{name}{NEVER}" for name in WINDOWS_LEAVES_OUT_REQUIREMENTS]
+             + ["soundfile==0.14.0"],
 }
-# Small, pure-Python: the GGUF engine converts checkpoints with it.
-EXTRAS = ["gguf>=0.10"]
+# Small, pure-Python: the GGUF engine converts checkpoints with it (macOS only: Windows
+# downloads ready-made GGUF files and has no PyTorch to convert with).
+EXTRAS = {"darwin": ["gguf>=0.10"], "other": []}
 # Every package above, resolved and hashed per platform (scripts/lock_engine.py).
 LOCKS = ROOT / "scripts" / "engine-locks"
 
@@ -204,12 +209,19 @@ def runtime_platform(prefix: Path) -> str:
     return "win32" if (prefix / "python.exe").exists() or os.name == "nt" else "darwin"
 
 
-# Imported when the engine starts and loads the model; their bytecode is kept.
-WARM_IMPORTS = (
-    "import torch, transformers, soundfile, numpy, safetensors;"
-    "from yue2_groove import adapter, gguf_engine, instrumental; adapter._require();"
-    "import yue2, yue2.pipeline, yue2.nar, yue2.modeling_vae, yue2.sampling, yue2.protocol"
-)
+# Imported when the engine starts and makes a song; their bytecode is kept.
+WARM_IMPORTS = {
+    "darwin": (
+        "import torch, transformers, soundfile, numpy, safetensors;"
+        "from yue2_groove import adapter, gguf_engine, instrumental; adapter._require();"
+        "import yue2, yue2.pipeline, yue2.nar, yue2.modeling_vae, yue2.sampling, yue2.protocol"
+    ),
+    "win32": (
+        "import soundfile, numpy, tiktoken;"
+        "from yue2_groove import adapter, gguf_engine, instrumental; adapter._require();"
+        "import yue2, yue2.protocol, yue2.storage, yue2.tokenization_yue2"
+    ),
+}
 
 
 def trim_bytecode(prefix: Path) -> None:
@@ -221,7 +233,7 @@ def trim_bytecode(prefix: Path) -> None:
     """
     python = str(interpreter(prefix))
     listing = subprocess.run(
-        [python, "-I", "-c", WARM_IMPORTS + ";import sys;"
+        [python, "-I", "-c", WARM_IMPORTS[runtime_platform(prefix)] + ";import sys;"
          "print('\\n'.join(sorted({getattr(m, '__file__', None) or '' for m in list(sys.modules.values())})))"],
         check=True, capture_output=True, text=True,
     ).stdout
@@ -319,9 +331,10 @@ def collapse_library_links(folder: Path, linked: set[str]) -> None:
 def describe(prefix: Path) -> dict:
     python = str(interpreter(prefix))
     probe = (
-        "import importlib.metadata as m, json, torch;"
+        "import importlib.metadata as m, importlib.util as u, json;"
+        "torch = __import__('torch') if u.find_spec('torch') else None;"
         "print(json.dumps({'groove': m.version('yue2-groove'), 'yue2': m.version('yue2-infer'),"
-        "'torch': torch.__version__, 'cuda': torch.version.cuda}))"
+        "'torch': torch and torch.__version__}))"
     )
     quiet = os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}
     result = subprocess.run([python, "-I", "-B", "-c", probe], capture_output=True, text=True,
@@ -332,9 +345,13 @@ def describe(prefix: Path) -> dict:
     versions = json.loads(out.strip().splitlines()[-1])
     if versions["groove"] != GROOVE_VERSION or versions["yue2"] != YUE2_VERSION:
         raise SystemExit(f"unexpected engine versions: {versions}")
-    if sys.platform == "win32" and versions["cuda"] is not None:
-        raise SystemExit("the Windows engine must use CPU-only Torch; GGUF brings its own CUDA")
-    versions.pop("cuda")
+    windows = runtime_platform(prefix) == "win32"
+    if windows and versions["torch"] is not None:
+        raise SystemExit("the Windows engine must not include PyTorch; it runs only yue2.cpp")
+    if not windows and versions["torch"] is None:
+        raise SystemExit("the macOS engine needs PyTorch for lyric timing")
+    if windows:
+        versions.pop("torch")
     # What Aulo repeats from GROOVE: the yue2.cpp version, the small context (plan.rs) and the
     # lyric timing file (lyrics.rs).
     subprocess.run([python, "-I", "-B", "-c", "from yue2_groove import gguf_engine, lyric_timing;"
@@ -357,11 +374,22 @@ def describe(prefix: Path) -> dict:
                    check=True, env=quiet)
     # Aulo and Python workers must be able to relaunch the retained interpreter
     # after packaging; a probe alone would not catch a broken executable alias.
+    relaunch = ("'import numpy, soundfile, tiktoken; from yue2_groove import adapter, gguf_engine'"
+                if windows else
+                "'import torch, numpy, soundfile, safetensors; "
+                "assert (torch.ones(2) + 1).tolist() == [2, 2]'")
     subprocess.run([python, "-I", "-B", "-c",
                     "import subprocess, sys; subprocess.run([sys.executable, '-I', '-B', '-c', "
-                    "'import torch, numpy, soundfile, safetensors; "
-                    "assert (torch.ones(2) + 1).tolist() == [2, 2]'], check=True)"],
+                    f"{relaunch}], check=True)"],
                    check=True, env=quiet)
+    if windows:
+        # A GGUF run records its plan without PyTorch: GROOVE's TextPlan, not upstream's.
+        subprocess.run([python, "-I", "-B", "-c",
+                        "from yue2_groove import adapter; from yue2.protocol import SongRequest;"
+                        "r = SongRequest(style='pop', lyrics='la', cot='full', seed=1);"
+                        "assert type(adapter.symbolic_plan(r, 'X:1', [1], [2], {}, False))"
+                        ".__name__ == 'TextPlan'"],
+                       check=True, env=quiet)
     return {"schemaVersion": 1, "platform": f"{sys.platform}-{platform.machine().lower()}",
             "python": PYTHON, **versions}
 

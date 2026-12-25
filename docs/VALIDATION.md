@@ -1,5 +1,12 @@
 # Validation record
 
+## The Windows engine without PyTorch (GROOVE 1.0.24) — 2026-12-25
+
+- GROOVE 1.0.24 records a GGUF run without importing torch. Its plan object came from `yue2.pipeline`, which imports torch at the top; GROOVE now saves it with `adapter.TextPlan` when torch is missing, and its contract tests compare the files with upstream's `SymbolicPlan` byte for byte. Nothing changes where torch is installed, so the macOS engine is the same.
+- The Windows engine leaves out torch, transformers, safetensors, huggingface-hub, tokenizers, sympy, networkx and gguf (lock: 47 packages to 12). The bridge's probe reports `torchVersion: null` there and finds the card with `nvidia-smi`; the problem report says "no PyTorch".
+- Through the bridge, with stub yue2.cpp binaries and those packages blocked from import: a sung song (score written, checked and rewritten as usual) and an instrumental (GROOVE's score transfer) completed. Every file both wrote matched the same run with PyTorch installed, except the wall-clock `e2e_seconds` in `result.json`.
+- Not tried yet: the packaged Windows app on the RTX 2070.
+
 ## GROOVE 1.0.23: Windows engine brings its own Visual C++ runtime — 2026-12-22
 
 - yue2.cpp's Windows programs load Microsoft's Visual C++ runtime (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` and OpenMP's `vcomp140.dll`). The package before 1.0.23 carried only NVIDIA's CUDA runtime, so `yue-synth` started only where the Visual C++ Redistributable happened to be installed (CI runners and most developer PCs, not a fresh Windows). GROOVE 1.0.23's Windows package carries those libraries, and Aulo's Windows engine now takes it. The yue2.cpp build (`dda3571-g1`), the macOS package (still 1.0.21's), the models, the dependency locks and the YuE2 commit do not change, so nothing is downloaded again.

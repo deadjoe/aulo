@@ -23,7 +23,7 @@ import threading
 import traceback
 
 PROTOCOL_VERSION = 4
-GROOVE_VERSION = "1.0.23"
+GROOVE_VERSION = "1.0.24"
 YUE_VERSION = "0.1.6"
 # One generate line at its longest (every lyric character escaped to six bytes, long
 # folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).
@@ -183,12 +183,19 @@ def inspect_runtime():
     if groove != GROOVE_VERSION or yue != YUE_VERSION:
         raise RuntimeError("The installed music engine does not match this Aulo build.")
     from yue2_groove import adapter, gguf_engine
-    import torch
 
     adapter._require()
-    device = "cuda" if torch.cuda.is_available() else (
-        "mps" if torch.backends.mps.is_available() else "cpu"
-    )
+    try:
+        import torch
+    except ImportError:
+        # The Windows engine ships without PyTorch: yue2.cpp brings its own CUDA, and GROOVE's
+        # GGUF engine needs nothing from torch there. The device is what yue2.cpp would use.
+        torch = None
+        device = "cuda" if gguf_engine.nvidia_total_vram_gib() is not None else "cpu"
+    else:
+        device = "cuda" if torch.cuda.is_available() else (
+            "mps" if torch.backends.mps.is_available() else "cpu"
+        )
     wanted = os.environ.get("AULO_ENGINE") or None
     if wanted not in (None, "gguf", "torch"):
         raise ValueError("Unknown engine.")
@@ -196,7 +203,7 @@ def inspect_runtime():
     reason = None
     if backend is None:
         reason = "missing_engine" if wanted == "gguf" else "no_accelerator"
-    return {"engineVersion": groove, "yueVersion": yue, "torchVersion": str(torch.__version__),
+    return {"engineVersion": groove, "yueVersion": yue, "torchVersion": str(torch.__version__) if torch else None,
             "device": device, "backend": backend, "reason": reason}
 
 
