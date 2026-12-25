@@ -206,7 +206,7 @@ THE MUSIC ENGINE
     https://github.com/ServeurpersoCom/yue2.cpp
   Python {build_engine.PYTHON}: PSF-2.0, with the libraries it is built with
     https://github.com/astral-sh/python-build-standalone
-  Python packages, PyTorch among them: the license of each is in the app, in the folder
+  Python packages, PyTorch among them on macOS: the license of each is in the app, in the folder
     engine/python, under site-packages/<package>.dist-info
 
 On Windows the engine includes NVIDIA CUDA runtime libraries (cudart, cublas, cublasLt),

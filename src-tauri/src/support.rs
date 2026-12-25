@@ -382,11 +382,17 @@ pub fn report_sections(r: ReportInputs) -> Vec<Section> {
         (
             "Versions".into(),
             match &engine {
-                Ok(e) => format!(
-                    "GROOVE {}, PyTorch {}",
-                    e.engine_version.as_deref().unwrap_or("unknown"),
-                    e.torch_version.as_deref().unwrap_or("unknown")
-                ),
+                // The Windows engine runs only yue2.cpp and ships without PyTorch.
+                Ok(e) => match e.torch_version.as_deref() {
+                    Some(torch) => format!(
+                        "GROOVE {}, PyTorch {torch}",
+                        e.engine_version.as_deref().unwrap_or("unknown")
+                    ),
+                    None => format!(
+                        "GROOVE {}, no PyTorch",
+                        e.engine_version.as_deref().unwrap_or("unknown")
+                    ),
+                },
                 Err(_) => "unknown".into(),
             },
         ),

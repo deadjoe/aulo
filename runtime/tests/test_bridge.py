@@ -487,6 +487,37 @@ class BridgeTests(unittest.TestCase):
                 bridge.Engine({"device": "cpu", "backend": None}).generate({}, Mock(), lambda: False)
 
 
+class ProbeTests(unittest.TestCase):
+    def probe(self, torch, smi_gib):
+        adapter = Mock()
+        gguf = Mock(available=Mock(return_value=True),
+                    nvidia_total_vram_gib=Mock(return_value=smi_gib))
+        package = types.ModuleType("yue2_groove")
+        package.adapter, package.gguf_engine = adapter, gguf
+        modules = {"yue2_groove": package, "yue2_groove.adapter": adapter,
+                   "yue2_groove.gguf_engine": gguf, "torch": torch}
+        versions = {"yue2-groove": bridge.GROOVE_VERSION, "yue2-infer": bridge.YUE_VERSION}
+        with patch.dict(sys.modules, modules), \
+                patch.dict(os.environ, {"AULO_ENGINE": "gguf"}), \
+                patch("importlib.metadata.version", side_effect=versions.__getitem__):
+            return bridge.inspect_runtime()
+
+    def test_the_windows_engine_starts_without_pytorch(self):
+        # None in sys.modules is what an engine built without PyTorch looks like to import.
+        runtime = self.probe(None, 8.0)
+        self.assertEqual((runtime["backend"], runtime["device"], runtime["torchVersion"]),
+                         ("gguf", "cuda", None))
+        self.assertIsNone(runtime["reason"])
+        self.assertEqual(self.probe(None, None)["device"], "cpu")
+
+    def test_with_pytorch_the_probe_still_reports_its_version(self):
+        torch = types.SimpleNamespace(
+            __version__="2.14.1", cuda=Mock(is_available=Mock(return_value=False)),
+            backends=types.SimpleNamespace(mps=Mock(is_available=Mock(return_value=True))))
+        runtime = self.probe(torch, None)
+        self.assertEqual((runtime["device"], runtime["torchVersion"]), ("mps", "2.14.1"))
+
+
 class ServeTests(unittest.TestCase):
     def test_serve_reports_each_song_and_keeps_going_after_a_failure(self):
         events = []
