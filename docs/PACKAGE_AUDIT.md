@@ -58,4 +58,3 @@ NVIDIA's `cublasLt64_12.dll` (674.7 MB), `cublas64_12.dll` (113.7 MB) and `ggml-
 ## Windows engine without PyTorch — 2026-12-25
 
 GROOVE 1.0.24 records a GGUF run without importing torch (`adapter.TextPlan`, byte-identical to upstream's `SymbolicPlan` files, checked by GROOVE's contract tests). The Windows engine now leaves out torch, transformers, safetensors, huggingface-hub, tokenizers, sympy, networkx and gguf: its lock went from 47 packages to 12 (numpy, soundfile, tiktoken and their small dependencies). Through Aulo's bridge with stub yue2.cpp binaries and these packages blocked from import, a sung song and an instrumental completed, and every file they wrote matched the same run with PyTorch installed byte for byte, apart from the wall-clock `e2e_seconds` in `result.json`. `scripts/check_engine.py` fails a Windows engine that contains any of the packages above. Installer size: see the PR's packaging run.
-
