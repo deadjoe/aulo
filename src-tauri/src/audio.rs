@@ -46,7 +46,7 @@ pub fn flac_duration(path: &Path) -> Option<f64> {
     let info = reader.streaminfo();
     let frames = info.samples.filter(|&n| n > 0)?;
     reader.samples().next()?.ok()?;
-    (info.sample_rate > 0).then(|| frames as f64 / info.sample_rate as f64)
+    (info.sample_rate > 0).then_some(frames as f64 / info.sample_rate as f64)
 }
 
 /// How many bars a waveform has; the interface scales them to its width.
@@ -247,7 +247,7 @@ fn tempo_of(onsets: &[f32], step_seconds: f32) -> Option<f32> {
         }
     }
     let (score, lag) = best?;
-    (score > 0.0).then(|| 60.0 / (lag as f32 * step_seconds))
+    (score > 0.0).then_some(60.0 / (lag as f32 * step_seconds))
 }
 
 /// A song's features, read straight from its FLAC file.
