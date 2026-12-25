@@ -21,7 +21,7 @@ class PackagingTests(unittest.TestCase):
                     "yue2_groove/lyric_timing.py", "yue2_groove/examples/melody.abc",
                     "yue2_groove/vendor/instrumental/LICENSE",
                     "yue2_groove/vendor/instrumental/abc_tools.py",
-                    "yue2_groove-1.0.23.dist-info/licenses/LICENSE"]
+                    "yue2_groove-1.0.24.dist-info/licenses/LICENSE"]
             remove = ["torch/bin/protoc", "torch/bin/protoc-3.21.12.0",
                       "torch/bin/protoc.exe", "torch/include/unused.h",
                       "yue2_groove/webui/layout.py", "yue2_groove/static/abcjs-basic-min.js"]
@@ -161,6 +161,30 @@ class PackagingTests(unittest.TestCase):
             (folder / "msvcp140.dll").write_bytes(fake_pe(["KERNEL32.dll"]))
             (folder / "vcomp140.dll").write_bytes(fake_pe([]))
             self.assertEqual(check.missing_libraries(folder), [])
+
+    def test_the_windows_engine_leaves_pytorch_and_its_model_stack_out(self):
+        build = load("build_engine")
+        self.assertTrue({"torch", "transformers", "safetensors"} <= set(build.WINDOWS_LEAVES_OUT))
+        self.assertFalse(any(r.startswith(("torch==", "transformers==")) for r in build.OVERRIDES["other"]))
+        self.assertEqual(build.EXTRAS["other"], [])
+        self.assertNotIn("torch", build.WARM_IMPORTS["win32"])
+        lock = (SCRIPT.parent / "engine-locks" / "windows.txt").read_text(encoding="utf-8")
+        for name in ("torch", "transformers", "safetensors", "tokenizers", "sympy", "huggingface-hub"):
+            self.assertNotIn(f"\n{name}==", lock)
+
+    @unittest.skipUnless(os.name == "nt", "the audit reads the engine layout of this platform")
+    def test_a_windows_engine_with_pytorch_fails_the_audit(self):
+        check = load("check_engine")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "python").mkdir()
+            (root / "python" / "python.exe").write_bytes(b"MZ")
+            site = root / "python" / "Lib" / "site-packages"
+            for package in ("numpy", "tiktoken", "torch"):
+                (site / package).mkdir(parents=True)
+            (root / "yue2cpp").mkdir()
+            with self.assertRaisesRegex(RuntimeError, "torch"):
+                check.check(root)
 
 
 def fake_pe(imports):

@@ -37,7 +37,7 @@ def lock(name: str, target: str, key: str, env: dict, work: Path) -> None:
     requirements = work / f"{name}.in"
     overrides = work / f"{name}-overrides.txt"
     requirements.write_text(
-        "\n".join([f"yue2-infer @ {build_engine.YUE2}", *build_engine.EXTRAS]) + "\n",
+        "\n".join([f"yue2-infer @ {build_engine.YUE2}", *build_engine.EXTRAS[key]]) + "\n",
         encoding="utf-8")
     overrides.write_text("\n".join(build_engine.OVERRIDES[key]) + "\n", encoding="utf-8")
     resolved = work / f"{name}.txt"
