@@ -1,5 +1,11 @@
 # Validation record
 
+## Polish batch 1 — 2026-12-30
+
+- Song and collection menus open below, above, or beside their button so they always fit the window, scrolling only in a very short one (`placeFloating`, unit-tested). Before, a song menu from a row in the middle of a 900 px window ran off the bottom.
+- The library toolbar keeps its height when it wraps on a narrow window (it was drawn over the first day's songs at 960 px); the song page's left column fits Play and its five buttons on one row at 1440 px; a typed song title reads as text, not as a hint.
+- `npm run check` and browser-preview screenshots at 1440×900, 1440×700 and 960×700, with temporary fixtures that were not committed. Not tried in the native window.
+
 ## One create panel — 2026-12-30
 
 - Simple mode removed: it sent the same style and lyrics as Advanced and only hid the voice, levels, title and lyrics tools. Create now has one panel, and a song is made with exactly what the panel shows.

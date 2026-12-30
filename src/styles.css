@@ -1299,7 +1299,12 @@ input[type="range"]:disabled {
   flex: 1;
   border: 0;
   background: none;
+  /* The field is muted for its icon; a typed title reads as text, not a hint. */
+  color: var(--text);
   font-size: 14px;
+}
+.title-field:focus-within {
+  box-shadow: inset 0 0 0 1px #4a5144;
 }
 .title-field input:focus-visible {
   outline: none;
@@ -1833,6 +1838,7 @@ input[type="range"]:disabled {
 
 /* Library header, toolbar and selection */
 .library-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1893,6 +1899,9 @@ input[type="range"]:disabled {
 }
 .library-toolbar,
 .selection-bar {
+  /* Never squeezed by the song list: on a narrow window the toolbar wraps onto a
+     second row, and a shrunk bar drew that row over the first day's songs. */
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1990,6 +1999,7 @@ input[type="range"]:disabled {
   background: #2a2420;
 }
 .library-foot {
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2702,7 +2712,8 @@ input[type="range"]:disabled {
 @media (min-width: 1280px) {
   .song-detail {
     display: grid;
-    grid-template-columns: clamp(280px, 24vw, 380px) minmax(0, 620px);
+    /* 370px fits Play and the five round buttons on one row. */
+    grid-template-columns: clamp(370px, 26vw, 400px) minmax(0, 620px);
     column-gap: 72px;
     align-content: start;
     align-items: start;
@@ -2712,11 +2723,11 @@ input[type="range"]:disabled {
     justify-self: start;
   }
   .song-detail .detail-hero {
-    grid-template-columns: minmax(0, clamp(280px, 24vw, 380px));
+    grid-template-columns: minmax(0, clamp(370px, 26vw, 400px));
     gap: 24px;
   }
   .song-detail .cover-button-lg .cover {
-    --size: clamp(280px, 24vw, 380px);
+    --size: clamp(370px, 26vw, 400px);
   }
   .song-detail .detail-actions {
     flex-wrap: wrap;
