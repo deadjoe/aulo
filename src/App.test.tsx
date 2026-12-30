@@ -115,27 +115,35 @@ describe("create panel", () => {
     expect(screen.getByText("Your songs will live here")).toBeVisible();
   });
 
-  it("keeps the simple mode simple and remembers unsent text", async () => {
+  it("shows one create panel with every choice and remembers unsent text", async () => {
     const user = userEvent.setup();
     const view = render(<App />);
-    await user.type(screen.getByLabelText("Song description"), "warm piano");
-    expect(screen.getByLabelText("Lyrics")).toBeVisible();
+    expect(
+      screen.queryByRole("tab", { name: "Simple" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: "Advanced" }),
+    ).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Styles"), "warm piano");
+    expect(screen.getByLabelText("Lyrics")).toBeEnabled();
+    expect(screen.getByRole("radio", { name: "Female" })).toBeVisible();
+    expect(screen.getByLabelText("Song title")).toBeVisible();
     await user.click(screen.getByRole("switch", { name: "Instrumental" }));
-    expect(screen.queryByLabelText("Lyrics")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Lyrics")).toBeDisabled();
     expect(
       screen.getByText(/One can still slip in now and then/),
     ).toBeVisible();
     expect(screen.queryByText(/ABC|seed|CFG/i)).not.toBeInTheDocument();
     view.unmount();
     render(<App />);
-    expect(screen.getByLabelText("Song description")).toHaveValue("warm piano");
+    expect(screen.getByLabelText("Styles")).toHaveValue("warm piano");
   });
 
   it("offers a ready example for a first song, only over an empty form", async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Try an example" }));
-    const style = screen.getByLabelText("Song description");
+    const style = screen.getByLabelText("Styles");
     const lyrics = screen.getByLabelText("Lyrics");
     const first = (style as HTMLTextAreaElement).value;
     expect(first).not.toBe("");
@@ -151,7 +159,6 @@ describe("create panel", () => {
   it("keeps advanced styles clean and offers sections and creative controls", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole("tab", { name: "Advanced" }));
     expect(
       screen.queryByRole("button", { name: /dreamy indie pop/ }),
     ).not.toBeInTheDocument();
@@ -168,7 +175,6 @@ describe("create panel", () => {
   it("gives a fresh Lyrics field after Instrumental, with the words kept", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole("tab", { name: "Advanced" }));
     const before = screen.getByLabelText("Lyrics");
     await user.type(before, "City lights");
     const instrumental = screen.getByRole("switch", { name: "Instrumental" });
@@ -185,7 +191,6 @@ describe("create panel", () => {
   it("undoes, saves, clears and brings back styles", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole("tab", { name: "Advanced" }));
     const styles = screen.getByLabelText("Styles");
     await user.type(styles, "warm folk");
     await user.click(screen.getByRole("button", { name: "Save styles" }));
@@ -207,7 +212,6 @@ describe("create panel", () => {
   it("undoes lyrics, starts a new draft and edits in full screen", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole("tab", { name: "Advanced" }));
     const lyrics = screen.getByLabelText("Lyrics");
     await user.type(lyrics, "City lights");
     await user.click(screen.getByRole("button", { name: "+ Verse" }));
@@ -260,7 +264,7 @@ describe("create panel", () => {
     });
     const user = userEvent.setup();
     render(<App />);
-    await user.type(screen.getByLabelText("Song description"), "lofi");
+    await user.type(screen.getByLabelText("Styles"), "lofi");
     await user.type(screen.getByLabelText("Lyrics"), "Morning light");
     await user.click(screen.getByRole("button", { name: "Create song" }));
     expect(await screen.findByText(warning)).toBeVisible();
@@ -281,7 +285,7 @@ describe("create panel", () => {
     const user = userEvent.setup();
     render(<App />);
     const create = screen.getByRole("button", { name: "Create song" });
-    await user.type(screen.getByLabelText("Song description"), "lofi");
+    await user.type(screen.getByLabelText("Styles"), "lofi");
     expect(create).toBeDisabled();
     expect(
       screen.getByText("Add lyrics, or switch on Instrumental."),
@@ -299,7 +303,7 @@ describe("create panel", () => {
     expect(screen.queryByText(/Creating “/)).not.toBeInTheDocument();
   });
 
-  it("leaves Advanced choices out of a Simple song and keeps them for later", async () => {
+  it("sends the voice and levels the panel shows", async () => {
     localStorage.setItem(
       "aulo.composer.v1",
       JSON.stringify({
@@ -320,21 +324,13 @@ describe("create panel", () => {
     );
     const user = userEvent.setup();
     render(<App />);
-    const create = screen.getByRole("button", { name: "Create song" });
-    await waitFor(() => expect(create).toBeEnabled());
-    await user.click(create);
-    expect(songs.createSong).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        vocal: "auto",
-        weirdness: 50,
-        styleInfluence: 50,
-      }),
-      "default",
-      undefined,
+    expect(screen.getByRole("radio", { name: "Male" })).toHaveAttribute(
+      "aria-checked",
+      "true",
     );
-    await user.click(screen.getByRole("tab", { name: "Advanced" }));
     expect(screen.getByLabelText("Weirdness")).toHaveValue("70");
     expect(screen.getByLabelText("Style influence")).toHaveValue("80");
+    const create = screen.getByRole("button", { name: "Create song" });
     await waitFor(() => expect(create).toBeEnabled());
     await user.click(create);
     expect(songs.createSong).toHaveBeenLastCalledWith(
@@ -348,7 +344,7 @@ describe("create panel", () => {
     );
   });
 
-  it("opens Advanced when a reused song has choices only it shows", async () => {
+  it("brings back every choice of a reused song", async () => {
     vi.mocked(songs.listSongs).mockResolvedValueOnce([
       song({ request: { ...song().request, title: "Sunday", weirdness: 70 } }),
     ]);
@@ -358,10 +354,6 @@ describe("create panel", () => {
       await screen.findByRole("button", { name: "More for Sunday" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Reuse settings" }));
-    expect(screen.getByRole("tab", { name: "Advanced" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
     expect(screen.getByLabelText("Weirdness")).toHaveValue("70");
   });
 });
@@ -471,8 +463,11 @@ describe("library", () => {
         /^Creating… 0:0\d · This can take several minutes/,
       ),
     ).toBeVisible();
+    // The song list, not the create panel's levels, which show percentages.
     expect(
-      screen.queryByText(/Recording|Performing|%/),
+      within(screen.getByRole("main", { name: "Songs" })).queryByText(
+        /Recording|Performing|%/,
+      ),
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Stop" }));
     expect(songs.cancelSong).toHaveBeenCalledWith(

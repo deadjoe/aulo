@@ -1045,9 +1045,12 @@ svg {
   border-right: 1px solid var(--line);
 }
 .composer-top {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  box-sizing: content-box;
   padding: 22px 22px 10px;
 }
-.mode-switch,
 .segmented {
   display: inline-flex;
   padding: 4px;
@@ -1056,14 +1059,12 @@ svg {
   background: var(--surface);
   border: 1px solid var(--line);
 }
-.mode-switch button,
 .segmented button {
   padding: 7px 16px;
   border-radius: 999px;
   color: var(--muted);
   font-size: 13px;
 }
-.mode-switch button.selected,
 .segmented button.selected {
   background: var(--hover);
   color: var(--text);
@@ -1139,9 +1140,6 @@ svg {
 .field-card:focus-within {
   box-shadow: inset 0 0 0 1px #4a5144;
 }
-.describe-card textarea {
-  min-height: 120px;
-}
 .example-button {
   display: inline-flex;
   align-items: center;
@@ -1180,38 +1178,6 @@ svg {
 .section-buttons button:hover {
   background: var(--raised);
   color: var(--text);
-}
-.chip-row {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 0 -18px;
-  padding: 2px 18px;
-  mask-image: linear-gradient(
-    90deg,
-    transparent,
-    #000 14px,
-    #000 calc(100% - 24px),
-    transparent
-  );
-}
-.chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 15px;
-  border-radius: 999px;
-  background: var(--raised);
-  color: var(--soft);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.chip:hover {
-  background: var(--hover);
-  color: var(--text);
-  filter: none;
 }
 .switch-row {
   display: flex;
