@@ -1,49 +1,5 @@
 import type { SongRequest } from "./songs";
 
-export const STYLE_IDEAS = [
-  "dreamy indie pop",
-  "warm piano",
-  "lo-fi hip hop",
-  "cinematic strings",
-  "acoustic folk",
-  "city pop",
-  "synthwave",
-  "soulful r&b",
-  "bossa nova",
-  "upbeat funk",
-  "ambient pads",
-  "gritty garage rock",
-  "jazz trio",
-  "anthemic rock",
-  "chillwave",
-  "afrobeat groove",
-  "bedroom pop",
-  "orchestral ballad",
-  "dark techno",
-  "country road trip",
-  "gospel choir",
-  "trip hop",
-  "j-pop sparkle",
-  "flamenco guitar",
-  "reggae sunshine",
-  "slow-burning blues",
-  "glitchy electronica",
-  "punchy drum and bass",
-];
-
-/** A stable, varied handful of ideas that skips what the style already says. */
-export function styleIdeas(round: number, style: string, count = 6): string[] {
-  const used = style.toLowerCase();
-  const fresh = STYLE_IDEAS.filter((idea) => !used.includes(idea));
-  const offset = (round * count) % Math.max(fresh.length, 1);
-  return [...fresh.slice(offset), ...fresh.slice(0, offset)].slice(0, count);
-}
-
-export function addStyle(style: string, idea: string): string {
-  const trimmed = style.trim().replace(/,\s*$/, "");
-  return trimmed ? `${trimmed}, ${idea}` : idea;
-}
-
 export const SECTIONS = [
   "Verse",
   "Pre-Chorus",
@@ -103,54 +59,6 @@ export const EMPTY_REQUEST: SongRequest = {
   weirdness: 50,
   styleInfluence: 50,
 };
-
-/** Simple shows the description, Instrumental and the lyrics; Advanced shows every choice. */
-export type Mode = "simple" | "advanced";
-const MODE_KEY = "aulo.mode.v1";
-
-export function loadMode(): Mode {
-  try {
-    return localStorage.getItem(MODE_KEY) === "advanced"
-      ? "advanced"
-      : "simple";
-  } catch {
-    return "simple";
-  }
-}
-export function saveMode(mode: Mode) {
-  try {
-    localStorage.setItem(MODE_KEY, mode);
-  } catch {
-    /* Mode memory is a convenience. */
-  }
-}
-
-/** The voice and levels of a song nobody adjusted. Simple mode doesn't show them. */
-function usualSound(): Pick<
-  SongRequest,
-  "vocal" | "weirdness" | "styleInfluence"
-> {
-  const { vocal, weirdness, styleInfluence } = EMPTY_REQUEST;
-  return { vocal, weirdness, styleInfluence };
-}
-
-/**
- * What Create sends. Simple mode never applies a voice or level the person can't see:
- * it uses the usual ones, and what was set in Advanced waits there.
- */
-export function requestFor(mode: Mode, request: SongRequest): SongRequest {
-  return mode === "simple" ? { ...request, ...usualSound() } : request;
-}
-
-/** Whether a song was made with choices that only Advanced shows. */
-export function needsAdvanced(request: SongRequest): boolean {
-  const usual = usualSound();
-  return (
-    request.vocal !== usual.vocal ||
-    request.weirdness !== usual.weirdness ||
-    request.styleInfluence !== usual.styleInfluence
-  );
-}
 
 const KEY = "aulo.composer.v1";
 export function loadComposer(): SongRequest {

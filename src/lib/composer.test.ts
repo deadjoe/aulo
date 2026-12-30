@@ -2,52 +2,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   addSection,
-  addStyle,
   EMPTY_REQUEST,
   lengthNote,
   loadComposer,
-  needsAdvanced,
-  requestFor,
   saveComposer,
-  STYLE_IDEAS,
-  styleIdeas,
   tooLong,
 } from "./composer";
 
 afterEach(() => localStorage.clear());
 
 describe("composer helpers", () => {
-  it("uses only the choices Simple shows, and every choice in Advanced", () => {
-    const adjusted = {
-      ...EMPTY_REQUEST,
-      style: "lofi",
-      vocal: "male" as const,
-      weirdness: 70,
-      styleInfluence: 70,
-    };
-    expect(requestFor("simple", adjusted)).toEqual({
-      ...EMPTY_REQUEST,
-      style: "lofi",
-    });
-    expect(requestFor("advanced", adjusted)).toEqual(adjusted);
-    expect(needsAdvanced(adjusted)).toBe(true);
-    expect(needsAdvanced({ ...EMPTY_REQUEST, title: "Sunday" })).toBe(false);
-  });
-
-  it("joins style ideas without stray commas", () => {
-    expect(addStyle("", "warm piano")).toBe("warm piano");
-    expect(addStyle("lofi, ", "warm piano")).toBe("lofi, warm piano");
-  });
-
-  it("offers fresh ideas that skip what the style already says", () => {
-    const ideas = styleIdeas(0, "Warm Piano, bossa nova");
-    expect(ideas).toHaveLength(6);
-    expect(ideas).not.toContain("warm piano");
-    expect(ideas).not.toContain("bossa nova");
-    expect(styleIdeas(1, "")).not.toEqual(styleIdeas(0, ""));
-    expect(styleIdeas(Math.ceil(STYLE_IDEAS.length / 6), "")).toHaveLength(6);
-  });
-
   it("adds song sections on their own lines", () => {
     expect(addSection("", "Verse")).toBe("[Verse]\n");
     expect(addSection("hello\n\n", "Chorus")).toBe("hello\n\n[Chorus]\n");

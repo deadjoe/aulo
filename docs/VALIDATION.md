@@ -64,7 +64,7 @@
 - A song that finds the models damaged clears the recorded verification on disk, so a restart asks for a check; Rust test.
 - Settings › Storage says what removing the app leaves behind; component test.
 - macOS: closing the window hides it, the Dock icon brings it back; opened from a read-only disk image or an App Translocation path, Aulo asks to be moved to Applications first. Path logic unit-tested; the macOS-only wiring is compiled by CI, not tried by hand.
-- Simple mode's description hint is written as comma-separated tags, the form YuE2 learned styles in.
+- The Styles hint is written as comma-separated tags, the form YuE2 learned styles in.
 
 ## Problem report, failures, creating time, Windows paths — 2026-10-19
 
@@ -193,7 +193,7 @@ Desktop generation, cancellation, durable library indexing, playback and private
 
 ## Interaction and recovery coverage
 
-Component tests exercise the first-run flow, unknown browser hardware, model preparation availability, explicit download consent, native license-link delegation, insufficient storage, existing-folder verification, actionable verification failure, pause/resume state, creation readiness, simple and advanced controls, library progress, stop, like and delete, and agent-dialog keyboard behavior.
+Component tests exercise the first-run flow, unknown browser hardware, model preparation availability, explicit download consent, native license-link delegation, insufficient storage, existing-folder verification, actionable verification failure, pause/resume state, creation readiness, the create panel controls, library progress, stop, like and delete, and agent-dialog keyboard behavior.
 
 Native tests exercise actual host hardware inspection, the frontend JSON contract, pinned manifest validation, same-size corrupt files, read-only imports, partial-download resume, servers ignoring ranges, invalid range responses, checksum failures, pause preservation, process locking, symlink rejection for managed downloads, atomic saved-location replacement, restart recovery, and revalidation after saved success.
 
