@@ -1,5 +1,11 @@
 # Validation record
 
+## One create panel — 2026-12-30
+
+- Simple mode removed: it sent the same style and lyrics as Advanced and only hid the voice, levels, title and lyrics tools. Create now has one panel, and a song is made with exactly what the panel shows.
+- Component tests: no mode tabs; every control visible; Instrumental disables Lyrics; unsent text is remembered; Create sends the voice and levels the panel shows; Reuse settings brings back every choice; an example sets the voice back to Auto so its own voice words apply.
+- `npm run check` (tests and production build) and Prettier. Browser-preview screenshots of the empty panel and of an example, with temporary fixtures that were not committed. Not tried in the native window.
+
 ## The Windows engine without PyTorch (GROOVE 1.0.24) — 2026-12-25
 
 - GROOVE 1.0.24 records a GGUF run without importing torch. Its plan object came from `yue2.pipeline`, which imports torch at the top; GROOVE now saves it with `adapter.TextPlan` when torch is missing, and its contract tests compare the files with upstream's `SymbolicPlan` byte for byte. Nothing changes where torch is installed, so the macOS engine is the same.
@@ -64,7 +70,7 @@
 - A song that finds the models damaged clears the recorded verification on disk, so a restart asks for a check; Rust test.
 - Settings › Storage says what removing the app leaves behind; component test.
 - macOS: closing the window hides it, the Dock icon brings it back; opened from a read-only disk image or an App Translocation path, Aulo asks to be moved to Applications first. Path logic unit-tested; the macOS-only wiring is compiled by CI, not tried by hand.
-- The Styles hint is written as comma-separated tags, the form YuE2 learned styles in.
+- Simple mode's description hint is written as comma-separated tags, the form YuE2 learned styles in.
 
 ## Problem report, failures, creating time, Windows paths — 2026-10-19
 

@@ -142,7 +142,13 @@ describe("create panel", () => {
   it("offers a ready example for a first song, only over an empty form", async () => {
     const user = userEvent.setup();
     render(<App />);
+    await user.click(screen.getByRole("radio", { name: "Male" }));
     await user.click(screen.getByRole("button", { name: "Try an example" }));
+    // The example's style names its own voice, so the voice goes back to Auto.
+    expect(screen.getByRole("radio", { name: "Auto" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     const style = screen.getByLabelText("Styles");
     const lyrics = screen.getByLabelText("Lyrics");
     const first = (style as HTMLTextAreaElement).value;
@@ -156,7 +162,7 @@ describe("create panel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps advanced styles clean and offers sections and creative controls", async () => {
+  it("keeps styles free of suggestion chips and offers sections and creative controls", async () => {
     const user = userEvent.setup();
     render(<App />);
     expect(

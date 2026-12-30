@@ -194,7 +194,8 @@ export default function Composer({
               const next = nextExample(example);
               setExample(next);
               const { title, style, lyrics } = EXAMPLES[next];
-              set({ title, style, lyrics, instrumental: false });
+              // Each example names its voice in the style; Auto lets that apply.
+              set({ title, style, lyrics, instrumental: false, vocal: "auto" });
             }}
           >
             <Lightbulb size={15} />
@@ -277,6 +278,8 @@ export default function Composer({
           <textarea
             id="style"
             value={request.style}
+            // YuE2 learned styles as short comma-separated tags, so the hint
+            // shows that form.
             placeholder="dreamy indie pop, warm analog synths, female vocal, 92 bpm"
             onChange={(e) => styleHistory.type(e.target.value)}
             onKeyDown={styleHistory.onKeyDown}
