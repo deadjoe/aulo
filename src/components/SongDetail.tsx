@@ -10,6 +10,7 @@ import {
   Play,
   RotateCcw,
   Share,
+  Square,
 } from "lucide-react";
 import { SongCover } from "./SongList";
 import SongStatus from "./SongStatus";
@@ -65,6 +66,8 @@ export default function SongDetail({
   onBack,
   onPlay,
   onFavorite,
+  onCancel,
+  onRetry,
   actions,
 }: {
   song: Song;
@@ -75,10 +78,14 @@ export default function SongDetail({
   onBack: () => void;
   onPlay: (song: Song) => void;
   onFavorite: (song: Song) => void;
+  onCancel: (song: Song) => void;
+  onRetry: (song: Song) => void;
   actions: SongActions;
 }) {
   const title = displayTitle(song.request);
   const finished = song.state === "completed" && !!song.audioPath;
+  const active = isActive(song);
+  const unfinished = song.state === "failed" || song.state === "interrupted";
   const created = new Date(song.createdMs).toLocaleString(undefined, {
     dateStyle: "long",
     timeStyle: "short",
@@ -134,20 +141,37 @@ export default function SongDetail({
             </p>
           )}
           <div className="detail-actions">
-            <button
-              className="play-pill"
-              disabled={!finished}
-              onClick={() => onPlay(song)}
-            >
-              {current && playing ? (
-                <Pause size={17} fill="currentColor" />
-              ) : (
-                <Play size={17} fill="currentColor" />
-              )}
-              {current && playing ? "Pause" : "Play"}
-            </button>
+            {/* The main button does what the song needs now, as in the song list:
+                Stop while it is being made, Try again after it failed, else Play. */}
+            {active ? (
+              <button
+                className="play-pill quiet"
+                onClick={() => onCancel(song)}
+              >
+                <Square size={14} fill="currentColor" />
+                Stop
+              </button>
+            ) : unfinished ? (
+              <button className="play-pill" onClick={() => onRetry(song)}>
+                <RotateCcw size={17} />
+                Try again
+              </button>
+            ) : (
+              <button
+                className="play-pill"
+                disabled={!finished}
+                onClick={() => onPlay(song)}
+              >
+                {current && playing ? (
+                  <Pause size={17} fill="currentColor" />
+                ) : (
+                  <Play size={17} fill="currentColor" />
+                )}
+                {current && playing ? "Pause" : "Play"}
+              </button>
+            )}
             {finished && <ShareButton song={song} actions={actions} />}
-            {!isActive(song) && (
+            {!active && (
               <button
                 className={`round-button large${song.favorite ? " loved" : ""}`}
                 aria-label={song.favorite ? `Unlike ${title}` : `Like ${title}`}
@@ -160,14 +184,16 @@ export default function SongDetail({
                 />
               </button>
             )}
-            <button
-              className="round-button large"
-              aria-label="Create another version"
-              title="Create another version"
-              onClick={() => actions.onAnotherVersion(song)}
-            >
-              <RotateCcw size={18} />
-            </button>
+            {!unfinished && (
+              <button
+                className="round-button large"
+                aria-label="Create another version"
+                title="Create another version"
+                onClick={() => actions.onAnotherVersion(song)}
+              >
+                <RotateCcw size={18} />
+              </button>
+            )}
             {finished && (
               <button
                 className="round-button large"

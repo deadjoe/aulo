@@ -201,7 +201,11 @@ export default function LibraryPanel({
           </span>
         </div>
       ) : (
-        <LibraryToolbar view={view} onChange={setView} sortable={!ordered} />
+        // Search and filters only once there is something to search: an empty
+        // place shows its welcome alone.
+        songs.length > 0 && (
+          <LibraryToolbar view={view} onChange={setView} sortable={!ordered} />
+        )
       )}
       {songs.length === 0 ? (
         <div className="empty-library">
@@ -227,7 +231,11 @@ export default function LibraryPanel({
           )}
           <footer className="library-foot">
             <span>
-              {shown.length} {shown.length === 1 ? "song" : "songs"}
+              {shown.length === 0
+                ? view.query.trim()
+                  ? `No songs match “${view.query.trim()}”.`
+                  : "No songs match these filters."
+                : `${shown.length} ${shown.length === 1 ? "song" : "songs"}`}
             </span>
             {isFiltered(view) && (
               <button

@@ -1940,7 +1940,9 @@ input[type="range"]:disabled {
 }
 .selection-bar {
   background: var(--surface);
-  margin: 0 16px;
+  /* 4 + 56 + 4 = the toolbar's 64px, so the list does not jump when the first
+     song is selected or the last one cleared. */
+  margin: 4px 16px;
   min-height: 56px;
   padding: 8px 12px;
   border-radius: 18px;
@@ -2675,6 +2677,10 @@ input[type="range"]:disabled {
   align-items: flex-start;
   gap: 8px;
 }
+.detail-style .round-button {
+  /* Centre the 38px button on the first 22px line of the styles text. */
+  margin-top: -8px;
+}
 .detail-style p {
   flex: 0 1 auto;
   color: var(--soft);
@@ -2702,6 +2708,12 @@ input[type="range"]:disabled {
   background: var(--text);
   color: var(--bg);
   font-weight: 600;
+}
+/* Stop on a song that is being made: there, not a call to action. */
+.play-pill.quiet {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
 }
 .detail-lyrics {
   margin-top: 40px;
