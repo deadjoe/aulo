@@ -113,6 +113,13 @@ describe("create panel", () => {
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Create song" })).toBeDisabled();
     expect(screen.getByText("Your songs will live here")).toBeVisible();
+    // Nothing to search yet, so the empty workspace shows its welcome alone.
+    expect(
+      screen.queryByRole("searchbox", { name: "Search your songs" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Search your songs" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows one create panel with every choice and remembers unsent text", async () => {
@@ -564,6 +571,56 @@ describe("library", () => {
     );
   });
 
+  it("offers Try again on a failed song's page and follows to the new attempt", async () => {
+    vi.mocked(songs.listSongs).mockResolvedValue([
+      song({
+        state: "failed",
+        duration: null,
+        audioPath: null,
+        message: "The music engine stopped.",
+        request: { ...song().request, title: "Sunday" },
+      }),
+    ]);
+    vi.mocked(songs.createSong).mockResolvedValue(
+      song({
+        id: "fedcba9876543210fedcba9876543210",
+        state: "queued",
+        duration: null,
+        audioPath: null,
+        request: { ...song().request, title: "Sunday" },
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    const named = await screen.findAllByRole("button", { name: "Sunday" });
+    await user.click(named.find((b) => b.classList.contains("song-title"))!);
+    const page = screen.getByRole("main", { name: "Sunday" });
+    // The failed song can't be played; its page leads with Try again instead,
+    // and the second "another version" button would only repeat it.
+    expect(
+      within(page).queryByRole("button", { name: "Play" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(page).queryByRole("button", { name: "Create another version" }),
+    ).not.toBeInTheDocument();
+    await user.click(within(page).getByRole("button", { name: "Try again" }));
+    expect(songs.createSong).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Sunday" }),
+      "default",
+      "0123456789abcdef0123456789abcdef",
+    );
+    // The page now shows the new attempt, which is being made: Stop leads.
+    await user.click(
+      await within(screen.getByRole("main", { name: "Sunday" })).findByRole(
+        "button",
+        { name: "Stop" },
+      ),
+    );
+    expect(songs.cancelSong).toHaveBeenCalledWith(
+      "fedcba9876543210fedcba9876543210",
+    );
+  });
+
   it("opens a song's details with its lyrics and makes another version", async () => {
     vi.mocked(songs.listSongs).mockResolvedValue([
       song({ request: { ...song().request, title: "Sunday" } }),
@@ -720,6 +777,11 @@ describe("library", () => {
     await user.click(screen.getByRole("button", { name: /^Liked$/ }));
     expect(screen.queryByText("Sunday")).not.toBeInTheDocument();
     expect(screen.getByText("1 song")).toBeVisible();
+    await user.type(
+      screen.getByRole("textbox", { name: "Search your songs" }),
+      "zzz",
+    );
+    expect(screen.getByText("No songs match “zzz”.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(screen.getByText("2 songs")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "More for Sunday" }));

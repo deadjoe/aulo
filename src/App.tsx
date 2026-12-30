@@ -435,9 +435,11 @@ export default function App() {
     onCancel: (song: Song) =>
       void act(cancelSong(song.id), "This song could not be stopped."),
     // The new attempt takes the failed one's place; the failed one goes to the Trash.
+    // A song page that showed the failed attempt follows to the new one.
     onRetry: (song: Song) =>
       void start({ ...song.request }, song.workspace, song.id).then(
         (created) => {
+          setOpenId((id) => (id === song.id ? created.id : id));
           if (created.warning) warn(created.warning);
         },
         (error: unknown) =>
@@ -784,6 +786,8 @@ export default function App() {
               onBack={() => setOpenId(null)}
               onPlay={(song) => player.toggle(song)}
               onFavorite={favorite}
+              onCancel={listProps.onCancel}
+              onRetry={listProps.onRetry}
               actions={actions}
             />
           ) : (

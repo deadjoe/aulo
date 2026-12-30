@@ -1,5 +1,12 @@
 # Validation record
 
+## Polish batch 2 — 2026-12-30
+
+- A failed song's page leads with Try again (it showed a greyed-out Play, with Try again only in the list) and then shows the new attempt; a song being made leads with Stop. The extra "another version" button is gone from a failed song's page, where it repeated Try again.
+- An empty library, workspace or playlist shows its welcome without search and filters. A search or filter that matches nothing says so ("No songs match “…”.") instead of "0 songs".
+- Selecting the first song no longer moves the list up 8 px (the selection bar matches the toolbar's height); the song page's copy-styles button lines up with the styles text.
+- Component tests for Try again from the song page (follows to the new attempt, then Stop cancels it), the empty workspace without search, and the no-match message; `npm run check` and Prettier. Browser-preview screenshots at 1440×900 with temporary fixtures that were not committed. Not tried in the native window.
+
 ## Polish batch 1 — 2026-12-30
 
 - Song and collection menus open below, above, or beside their button so they always fit the window, scrolling only in a very short one (`placeFloating`, unit-tested). Before, a song menu from a row in the middle of a 900 px window ran off the bottom.
