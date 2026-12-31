@@ -58,3 +58,16 @@ NVIDIA's `cublasLt64_12.dll` (674.7 MB), `cublas64_12.dll` (113.7 MB) and `ggml-
 ## Windows engine without PyTorch — 2026-12-25
 
 GROOVE 1.0.24 records a GGUF run without importing torch (`adapter.TextPlan`, byte-identical to upstream's `SymbolicPlan` files, checked by GROOVE's contract tests). The Windows engine now leaves out torch, transformers, safetensors, huggingface-hub, tokenizers, sympy, networkx and gguf: its lock went from 47 packages to 12 (numpy, soundfile, tiktoken and their small dependencies). Through Aulo's bridge with stub yue2.cpp binaries and these packages blocked from import, a sung song and an instrumental completed, and every file they wrote matched the same run with PyTorch installed byte for byte, apart from the wall-clock `e2e_seconds` in `result.json`. `scripts/check_engine.py` fails a Windows engine that contains any of the packages above. Installer size: see the PR's packaging run.
+
+## No PyTorch on either platform — 2026-12-31
+
+GROOVE 1.0.25 times lyric lines in yue2.cpp (`yue-attend`), so the macOS engine no longer needs PyTorch, which it carried only for that pass. Both engines now have the same twelve Python packages (macOS lock: 46 packages to 12). Measured on the packaging runners at this branch:
+
+|                          | Before (0.9.6, runs 52239401108 / 52239401111) | After                            |
+| ------------------------ | ---------------------------------------------- | -------------------------------- |
+| macOS engine             | 709,274,537 bytes, 11,705 files                | 65,826,116 bytes, 1,325 files    |
+| macOS disk image (ULMO)  | 112,481,805 bytes                              | 19,760,240 bytes                 |
+| Windows installed engine | 1,048 MB                                       | 1,048,486,967 bytes, 1,374 files |
+| Windows installer        | 626,215,723 bytes                              | 626,234,847 bytes                |
+
+Windows was already without PyTorch (2026-12-25); its installer grows by the `yue-attend` program. Its size is still mostly NVIDIA's CUDA libraries (see Not changed).
