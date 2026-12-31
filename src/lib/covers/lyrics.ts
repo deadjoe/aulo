@@ -61,9 +61,6 @@ export const songLyrics = (
     wait,
     started: new Channel<boolean>(onStart),
   });
-/** Whether this computer's engine can time lyrics. */
-export const videoLyricsAvailable = () =>
-  invoke<boolean>("video_lyrics_available");
 
 export interface Cue {
   /** The line on screen, or -1 for none. */

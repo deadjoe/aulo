@@ -1,6 +1,6 @@
 name: Package Windows app
 
-# Builds the self-contained music engine (CPU-only PyTorch with the GGUF engine's
+# Builds the self-contained music engine (Python with GROOVE and the GGUF engine's
 # yue2.cpp) and the Aulo installer that carries it. Manual or on version tags, like
 # the macOS package: the engine download is large, so ordinary pushes skip it.
 on:
@@ -40,7 +40,6 @@ jobs:
         shell: pwsh
         run: |
           $env:PYTHONDONTWRITEBYTECODE = "1"
-          $env:HF_HUB_OFFLINE = "1"
           Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
           '{"protocolVersion":4,"operation":"probe"}' |
             src-tauri/engine/python/python.exe -I runtime/bridge.py
@@ -69,7 +68,6 @@ jobs:
           if (-not $synth) { throw "the installed engine has no yue-synth.exe" }
           $synth | ForEach-Object { $_.FullName }
           $env:PYTHONDONTWRITEBYTECODE = "1"
-          $env:HF_HUB_OFFLINE = "1"
           Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue
           # The app writes this same bridge.py out when it starts the engine.
           '{"protocolVersion":4,"operation":"probe"}' |

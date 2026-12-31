@@ -2,12 +2,12 @@
 """Pin every Python package of the bundled music engine, with hashes.
 
 Writes scripts/engine-locks/<platform>.txt from what scripts/build_engine.py asks for:
-YuE2's own dependencies, GROOVE's validated overrides and the extras, resolved for
+YuE2's own dependencies with the model stack Aulo does without left out, resolved for
 the engine's Python on each shipped platform. build_engine.py installs from these
 files with --require-hashes, so every build ships exactly these files. YuE2 and
 GROOVE themselves come from their pinned release tags, without dependencies.
 
-Run it after changing PYTHON, OVERRIDES, EXTRAS or the YuE2 release in
+Run it after changing PYTHON, OVERRIDES or the YuE2 release in
 build_engine.py, and commit the result. Needs uv and network access; downloads only
 package metadata.
 
@@ -26,20 +26,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_engine  # noqa: E402
 
 LOCKS = build_engine.LOCKS
-# (lock name, uv platform, OVERRIDES key). Apple's Torch wheels need macOS 14.
+# (lock name, uv platform, environment). Aulo needs macOS 14 (tauri.conf.json).
 PLATFORMS = [
-    ("darwin", "aarch64-apple-darwin", "darwin", {"MACOSX_DEPLOYMENT_TARGET": "14.0"}),
-    ("windows", "x86_64-pc-windows-msvc", "other", {}),
+    ("darwin", "aarch64-apple-darwin", {"MACOSX_DEPLOYMENT_TARGET": "14.0"}),
+    ("windows", "x86_64-pc-windows-msvc", {}),
 ]
 
 
-def lock(name: str, target: str, key: str, env: dict, work: Path) -> None:
+def lock(name: str, target: str, env: dict, work: Path) -> None:
     requirements = work / f"{name}.in"
     overrides = work / f"{name}-overrides.txt"
-    requirements.write_text(
-        "\n".join([f"yue2-infer @ {build_engine.YUE2}", *build_engine.EXTRAS[key]]) + "\n",
-        encoding="utf-8")
-    overrides.write_text("\n".join(build_engine.OVERRIDES[key]) + "\n", encoding="utf-8")
+    requirements.write_text(f"yue2-infer @ {build_engine.YUE2}\n", encoding="utf-8")
+    overrides.write_text("\n".join(build_engine.OVERRIDES) + "\n", encoding="utf-8")
     resolved = work / f"{name}.txt"
     subprocess.run(
         ["uv", "pip", "compile", str(requirements), "--overrides", str(overrides),
@@ -57,8 +55,8 @@ def lock(name: str, target: str, key: str, env: dict, work: Path) -> None:
 
 def main() -> int:
     with tempfile.TemporaryDirectory() as work:
-        for name, target, key, env in PLATFORMS:
-            lock(name, target, key, env, Path(work))
+        for name, target, env in PLATFORMS:
+            lock(name, target, env, Path(work))
     return 0
 
 

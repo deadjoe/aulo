@@ -72,7 +72,7 @@ impl SongService {
                 state.cancel_id.take().is_some_and(|c| c == id)
             };
             self.update(&app, &id, true, |work| finish(work, &result, cancelled));
-            if result.is_ok() && crate::lyrics::available() {
+            if result.is_ok() {
                 let mut state = self.0 .0.held();
                 if crate::settings::current(&app).video_lyrics {
                     state.prepare_lyrics(id);
@@ -220,7 +220,7 @@ impl SongService {
         // Looked at before the song list is held: finding the plan may look at the GPU.
         let plan = crate::plan::current().ok();
         let longest = plan.map(|p| p.max_song_seconds());
-        let made_by = plan.map(|p| p.engine.pace());
+        let made_by = plan.map(|_| crate::plan::PACE);
         let (request, seed, expected) = {
             let state = self.0 .0.held();
             let work = state.works.iter().find(|w| w.id == id).ok_or("unknown")?;

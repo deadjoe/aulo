@@ -413,7 +413,6 @@ pub fn run() {
             songs::song_waveform,
             songs::song_features,
             lyrics::song_lyrics,
-            lyrics::video_lyrics_available,
             songs::save_cover,
             songs::export_song,
             video::song_motion,

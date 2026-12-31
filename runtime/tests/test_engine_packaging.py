@@ -16,17 +16,18 @@ class PackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             prefix = Path(directory)
             site = build.site_packages(prefix)
-            keep = ["torch/bin/torch_shm_manager", "torch/lib/torch_cpu.dll",
-                    "torch/lib/libtorch_cpu.dylib", "yue2_groove/adapter.py",
+            keep = ["numpy/_core/_multiarray_umath.cpython-312-darwin.so",
+                    "numpy/_core/_multiarray_umath.cp312-win_amd64.pyd",
+                    "tiktoken/core.py", "yue2_groove/adapter.py",
                     "yue2_groove/lyric_timing.py", "yue2_groove/examples/melody.abc",
                     "yue2_groove/vendor/instrumental/LICENSE",
                     "yue2_groove/vendor/instrumental/abc_tools.py",
-                    "yue2_groove-1.0.24.dist-info/licenses/LICENSE"]
-            remove = ["torch/bin/protoc", "torch/bin/protoc-3.21.12.0",
-                      "torch/bin/protoc.exe", "torch/include/unused.h",
+                    "yue2_groove-1.0.25.dist-info/licenses/LICENSE"]
+            remove = ["numpy/_core/include/numpy/ndarrayobject.h", "numpy/__init__.pyi",
+                      "numpy/tests/test_ctypeslib.py",
                       "yue2_groove/webui/layout.py", "yue2_groove/static/abcjs-basic-min.js"]
             if os.name == "nt":
-                remove.extend(["torch/lib/torch_cpu.lib", "numpy/_core/lib/npymath.lib"])
+                remove.append("numpy/_core/lib/npymath.lib")
             for name in keep + remove:
                 path = site / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -162,24 +163,29 @@ class PackagingTests(unittest.TestCase):
             (folder / "vcomp140.dll").write_bytes(fake_pe([]))
             self.assertEqual(check.missing_libraries(folder), [])
 
-    def test_the_windows_engine_leaves_pytorch_and_its_model_stack_out(self):
+    def test_the_engine_leaves_pytorch_and_its_model_stack_out(self):
         build = load("build_engine")
-        self.assertTrue({"torch", "transformers", "safetensors"} <= set(build.WINDOWS_LEAVES_OUT))
-        self.assertFalse(any(r.startswith(("torch==", "transformers==")) for r in build.OVERRIDES["other"]))
-        self.assertEqual(build.EXTRAS["other"], [])
-        self.assertNotIn("torch", build.WARM_IMPORTS["win32"])
-        lock = (SCRIPT.parent / "engine-locks" / "windows.txt").read_text(encoding="utf-8")
-        for name in ("torch", "transformers", "safetensors", "tokenizers", "sympy", "huggingface-hub"):
-            self.assertNotIn(f"\n{name}==", lock)
+        self.assertTrue({"torch", "transformers", "safetensors", "gguf"} <= set(build.LEAVES_OUT))
+        self.assertTrue({f"{name}; sys_platform == 'never'" for name in ("torch", "transformers")}
+                        <= set(build.OVERRIDES))
+        self.assertNotIn("torch", build.WARM_IMPORTS)
+        self.assertIn("lyric_timing", build.WARM_IMPORTS)
+        for platform in ("darwin", "windows"):
+            lock = (SCRIPT.parent / "engine-locks" / f"{platform}.txt").read_text(encoding="utf-8")
+            for name in ("torch", "transformers", "safetensors", "tokenizers", "sympy",
+                         "huggingface-hub", "gguf"):
+                self.assertNotIn(f"\n{name}==", lock, platform)
+            self.assertIn("\ntiktoken==", lock, platform)
 
-    @unittest.skipUnless(os.name == "nt", "the audit reads the engine layout of this platform")
-    def test_a_windows_engine_with_pytorch_fails_the_audit(self):
+    def test_an_engine_with_pytorch_fails_the_audit(self):
         check = load("check_engine")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "python").mkdir()
-            (root / "python" / "python.exe").write_bytes(b"MZ")
-            site = root / "python" / "Lib" / "site-packages"
+            prefix = root / "python"
+            python = check.build_engine.interpreter(prefix)
+            python.parent.mkdir(parents=True)
+            python.write_bytes(b"interpreter")
+            site = check.build_engine.site_packages(prefix)
             for package in ("numpy", "tiktoken", "torch"):
                 (site / package).mkdir(parents=True)
             (root / "yue2cpp").mkdir()

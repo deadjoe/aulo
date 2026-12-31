@@ -19,5 +19,5 @@ commands.queue.put(("shutdown", None))
 engine = Mock()
 engine.generate.side_effect = [RuntimeError(error) for error in errors]
 with patch.object(bridge, "Engine", return_value=engine), patch.object(bridge.traceback, "print_exc"):
-    bridge.serve({"backend": "torch"}, commands,
+    bridge.serve({"backend": "gguf"}, commands,
                  lambda event, **fields: bridge.emit(sys.stdout, event, **fields))

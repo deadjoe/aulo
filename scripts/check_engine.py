@@ -99,7 +99,6 @@ def check(root: Path) -> dict:
     prefix = root / "python"
     site = build_engine.site_packages(prefix)
     forbidden = [site / "yue2_groove" / name for name in build_engine.PRUNE_GROOVE]
-    forbidden.extend((site / "torch" / "bin").glob("protoc*"))
     if os.name != "nt":
         forbidden.extend(p for p in (prefix / "bin").iterdir() if p.name != "python3")
     else:
@@ -107,9 +106,8 @@ def check(root: Path) -> dict:
         forbidden.extend(prefix.rglob("*.lib"))
     for pattern in build_engine.PRUNE_RUNTIME[build_engine.runtime_platform(prefix)]:
         forbidden.extend(prefix.glob(pattern))
-    if build_engine.runtime_platform(prefix) == "win32":
-        # The Windows engine runs only yue2.cpp; PyTorch and its model stack stay out.
-        forbidden.extend(site / name for name in build_engine.WINDOWS_LEAVES_OUT)
+    # The engine runs only yue2.cpp; PyTorch and its model stack stay out.
+    forbidden.extend(site / name for name in build_engine.LEAVES_OUT)
     platform = "win32" if os.name == "nt" else "darwin"
     forbidden.extend(root / "yue2cpp" / name
                      for name in build_engine.YUE2CPP_UNUSED_LIBRARIES.get(platform, ()))
@@ -143,32 +141,26 @@ def check(root: Path) -> dict:
         raise RuntimeError(f"Engine manifest does not describe the shipped runtime: {recorded} != {versions}")
     python = str(build_engine.interpreter(prefix))
     bridge = build_engine.ROOT / "runtime" / "bridge.py"
-    env = os.environ | {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
-                        "YUE2_GROOVE_YUE2CPP": str(root / "yue2cpp")}
+    env = os.environ | {"YUE2_GROOVE_YUE2CPP": str(root / "yue2cpp")}
     result = subprocess.run([python, "-I", "-B", str(bridge)],
                             input=json.dumps({"protocolVersion": 4, "operation": "probe"}) + "\n",
                             capture_output=True, text=True, timeout=180, check=True, env=env)
     probe = json.loads(result.stdout)
     if probe.get("event") != "probe" or probe.get("engineVersion") != build_engine.GROOVE_VERSION:
         raise RuntimeError(f"The packaged bridge did not report its engine: {probe}")
+    if probe.get("backend") != "gguf":
+        raise RuntimeError(f"The packaged GGUF engine was not found: {probe}")
     # --help loads the executable and its shared libraries without loading a model
     # or requiring a GPU, including on the Windows packaging runner.
-    synth = root / "yue2cpp" / ("yue-synth.exe" if os.name == "nt" else "yue-synth")
-    help_result = subprocess.run([str(synth), "--help"], capture_output=True,
-                                 text=True, timeout=60)
-    # This pinned yue2.cpp prints usage and returns 1 even for --help.
-    if help_result.returncode not in (0, 1) or f"yue2.cpp {build_engine.YUE2CPP_VERSION} " not in (
-            help_result.stdout + help_result.stderr):
-        raise RuntimeError("The packaged yue-synth executable could not load its libraries")
-    result = subprocess.run([python, "-I", "-B", str(bridge)],
-                            input=json.dumps({"protocolVersion": 4, "operation": "probe"}) + "\n",
-                            capture_output=True, text=True, timeout=180, check=True,
-                            env=env | {"AULO_ENGINE": "gguf"})
-    gguf_probe = json.loads(result.stdout)
-    if gguf_probe.get("backend") != "gguf" or gguf_probe.get("event") != "probe":
-        raise RuntimeError(f"The packaged GGUF engine was not found: {gguf_probe}")
+    for tool in ("yue-synth", "yue-attend"):
+        program = root / "yue2cpp" / (f"{tool}.exe" if os.name == "nt" else tool)
+        help_result = subprocess.run([str(program), "--help"], capture_output=True,
+                                     text=True, timeout=60)
+        # yue2.cpp's tools print usage and return 1 even for --help.
+        if help_result.returncode not in (0, 1) or f"yue2.cpp {build_engine.YUE2CPP_VERSION} " not in (
+                help_result.stdout + help_result.stderr):
+            raise RuntimeError(f"The packaged {tool} executable could not load its libraries")
     return {"versions": versions, "probe": probe,
-            "ggufProbe": gguf_probe,
             "bytes": sum(f["bytes"] for f in files), "fileCount": len(files),
             "packages": dict(packages.most_common()), "files": files}
 

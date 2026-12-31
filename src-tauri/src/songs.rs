@@ -27,7 +27,8 @@ const RECORD: &str = "aulo.json";
 pub const MAX_LYRICS_CHARS: usize = 16_000;
 pub const MAX_STYLE_CHARS: usize = 1_000;
 const CANCEL_GRACE: Duration = Duration::from_secs(30);
-/// Starting includes importing PyTorch; the first song then loads the model.
+/// Starting the engine on a fresh Mac includes the system checking its files; the first
+/// song then loads the model.
 const ENGINE_START: Duration = Duration::from_secs(180);
 /// Every stage reports at least every 100 tokens or render step; silence this long is a hang.
 const ENGINE_WATCHDOG: Duration = Duration::from_secs(600);

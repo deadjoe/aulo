@@ -20,7 +20,6 @@ pub struct EngineStatus {
     /// True only when the engine started and found a supported accelerator.
     pub generation_ready: bool,
     pub engine_version: Option<String>,
-    pub torch_version: Option<String>,
     pub device: Option<String>,
     pub backend: Option<String>,
 }
@@ -32,15 +31,15 @@ impl EngineStatus {
             message,
             generation_ready: false,
             engine_version: None,
-            torch_version: None,
             device: None,
             backend: None,
         }
     }
 }
 
-/// The last probe. Ready and unsupported results last for the session; other results
-/// are retried, but not more often than `RETRY_AFTER`, since a probe imports PyTorch.
+/// The last probe. A ready result lasts for the session; other results
+/// are retried, but not more often than `RETRY_AFTER`, since a probe starts Python and
+/// imports the engine.
 /// Only one probe runs at a time: callers that arrive while one is running wait for it
 /// and reuse its answer instead of starting another engine process.
 #[derive(Default)]
@@ -52,8 +51,8 @@ pub struct EngineCache {
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// How long the first look at the engine may take. On a fresh Mac the system checks
-/// the engine's files the first time they open, before PyTorch is even imported, so
-/// this matches the time a song may take to start the engine.
+/// the engine's files the first time they open, before Python even starts, so this
+/// matches the time a song may take to start the engine.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 
 impl EngineCache {
@@ -69,8 +68,7 @@ impl EngineCache {
     pub fn reusable(&self, now: Instant) -> Option<EngineStatus> {
         let cached = self.last.held();
         let (status, at) = cached.as_ref()?;
-        let lasting = matches!(status.state, "ready" | "unsupported");
-        (lasting || now.duration_since(*at) < RETRY_AFTER).then(|| status.clone())
+        (status.state == "ready" || now.duration_since(*at) < RETRY_AFTER).then(|| status.clone())
     }
 
     pub fn store(&self, status: EngineStatus, at: Instant) {
@@ -100,19 +98,15 @@ struct Probe {
     event: String,
     engine_version: String,
     yue_version: String,
-    #[serde(default)]
-    torch_version: Option<String>,
     device: Option<String>,
+    /// `gguf`, or None when yue2.cpp is missing from the engine.
     backend: Option<String>,
-    /// Why there is no backend: `missing_engine` or `no_accelerator`.
-    #[serde(default)]
-    reason: Option<String>,
 }
 
 /// The YUE2 // GROOVE and YuE2 releases Aulo is built and tested with. The engine build,
 /// the bridge and the model manifests name the same releases; a test keeps them in step,
 /// so a groove upgrade cannot leave one of them behind.
-pub const GROOVE_VERSION: &str = "1.0.24";
+pub const GROOVE_VERSION: &str = "1.0.25";
 pub const YUE_VERSION: &str = "0.1.6";
 
 fn parse_probe(bytes: &[u8]) -> Result<EngineStatus, String> {
@@ -123,20 +117,16 @@ fn parse_probe(bytes: &[u8]) -> Result<EngineStatus, String> {
         || probe.yue_version != YUE_VERSION
         || !matches!(
             probe.device.as_deref(),
-            Some("cuda") | Some("mps") | Some("cpu")
+            Some("metal") | Some("cuda") | Some("cpu")
         )
-        || !matches!(
-            probe.backend.as_deref(),
-            None | Some("torch") | Some("torch-eager") | Some("gguf")
-        )
+        || !matches!(probe.backend.as_deref(), None | Some("gguf"))
     {
         return Err("Incompatible engine reply".into());
     }
-    if probe.backend.is_none() && probe.reason.as_deref() == Some("missing_engine") {
-        // This computer's engine (GGUF) should ship inside Aulo.
+    if probe.backend.is_none() {
+        // yue2.cpp ships inside Aulo, so only a damaged install is without it.
         return Ok(EngineStatus {
             engine_version: Some(probe.engine_version),
-            torch_version: probe.torch_version,
             device: probe.device,
             ..EngineStatus::unavailable(
                 "not_installed",
@@ -144,17 +134,11 @@ fn parse_probe(bytes: &[u8]) -> Result<EngineStatus, String> {
             )
         });
     }
-    let ready = probe.backend.is_some();
     Ok(EngineStatus {
-        state: if ready { "ready" } else { "unsupported" },
-        message: if ready {
-            "The music engine is ready on this computer."
-        } else {
-            "The music engine started, but this computer has no supported graphics acceleration."
-        },
-        generation_ready: ready,
+        state: "ready",
+        message: "The music engine is ready on this computer.",
+        generation_ready: true,
         engine_version: Some(probe.engine_version),
-        torch_version: probe.torch_version,
         device: probe.device,
         backend: probe.backend,
     })
@@ -217,21 +201,16 @@ pub fn bridge_command(python: &Path, script: &Path) -> Command {
         // platform (-X utf8), whatever the computer's language.
         .args(["-I", "-B", "-X", "utf8"])
         .arg(script)
-        .env("HF_HUB_OFFLINE", "1")
-        .env("TRANSFORMERS_OFFLINE", "1")
         // GROOVE's GGUF engine with its default, measured quantisation.
         .env("YUE2_GROOVE_GGUF_QUANT", "Q8_0")
-        // GROOVE's Apple Silicon memory guard: keep PyTorch from driving the Mac into swap.
-        .env("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.8")
-        .env("PYTORCH_MPS_LOW_WATERMARK_RATIO", "0.5")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
-    // The engine this computer uses (see plan.rs); the bridge runs exactly that one.
-    if let Ok(plan) = crate::plan::current() {
-        command.env("AULO_ENGINE", plan.engine.name());
-        if let Some(cap) = plan.context_cap {
-            command.env("YUE2_GROOVE_GGUF_MAX_SEQ", cap.to_string());
-        }
+    // The smaller context of 8 GB machines (see plan.rs).
+    if let Some(cap) = crate::plan::current()
+        .ok()
+        .and_then(|plan| plan.context_cap)
+    {
+        command.env("YUE2_GROOVE_GGUF_MAX_SEQ", cap.to_string());
     }
     // GGUF engine binaries ship beside the bundled Python (`engine/yue2cpp`).
     let binaries = python
@@ -360,20 +339,14 @@ mod tests {
         }
         assert!(build.contains(&format!("GROOVE_VERSION = \"{GROOVE_VERSION}\"")));
         assert!(build.contains(&format!("YUE2_VERSION = \"{YUE_VERSION}\"")));
-        let refresh = read("scripts/refresh-model-manifest.py");
-        assert!(refresh.contains(&format!("'coreVersion': '{GROOVE_VERSION}'")));
-        for manifest in [
-            "manifests/music-models.json",
-            "manifests/music-models-gguf.json",
-        ] {
-            let json: serde_json::Value = serde_json::from_str(&read(manifest)).unwrap();
-            assert_eq!(json["coreVersion"], GROOVE_VERSION, "{manifest}");
-        }
+        let manifest = "manifests/music-models-gguf.json";
+        let json: serde_json::Value = serde_json::from_str(&read(manifest)).unwrap();
+        assert_eq!(json["coreVersion"], GROOVE_VERSION, "{manifest}");
     }
 
     use super::*;
 
-    const GOOD: &str = r#"{"protocolVersion":4,"event":"probe","engineVersion":"1.0.24","yueVersion":"0.1.6","device":"mps","backend":"torch"}"#;
+    const GOOD: &str = r#"{"protocolVersion":4,"event":"probe","engineVersion":"1.0.25","yueVersion":"0.1.6","device":"metal","backend":"gguf"}"#;
 
     #[test]
     fn the_engine_never_writes_bytecode_and_always_speaks_utf8() {
@@ -417,9 +390,7 @@ mod tests {
 
     #[test]
     fn a_missing_gguf_engine_is_a_damaged_install_not_an_unsupported_computer() {
-        let reply = GOOD
-            .replace("\"torch\"", "null")
-            .replace("}", ",\"reason\":\"missing_engine\"}");
+        let reply = GOOD.replace("\"gguf\"", "null");
         let status = parse_probe(reply.as_bytes()).unwrap();
         assert_eq!(status.state, "not_installed");
         assert!(status.message.contains("Reinstall"));
@@ -431,25 +402,21 @@ mod tests {
         let status = parse_probe(GOOD.as_bytes()).unwrap();
         assert_eq!(status.state, "ready");
         assert!(status.generation_ready);
-        assert_eq!(status.backend.as_deref(), Some("torch"));
-    }
-
-    #[test]
-    fn no_supported_backend_is_reported_honestly() {
-        let reply = GOOD
-            .replace("\"mps\"", "\"cpu\"")
-            .replace("\"torch\"", "null");
-        let status = parse_probe(reply.as_bytes()).unwrap();
-        assert_eq!(status.state, "unsupported");
-        assert!(!status.generation_ready);
+        assert_eq!(status.backend.as_deref(), Some("gguf"));
+        assert_eq!(status.device.as_deref(), Some("metal"));
+        // Windows: yue2.cpp on CUDA.
+        let windows = GOOD.replace("\"metal\"", "\"cuda\"");
+        assert!(parse_probe(windows.as_bytes()).unwrap().generation_ready);
     }
 
     #[test]
     fn rejects_noise_wrong_versions_and_unknown_backends() {
         for bad in [
             format!("log\n{GOOD}"),
-            GOOD.replace("1.0.24", "1.0.23"),
-            GOOD.replace("\"torch\"", "\"vllm\""),
+            GOOD.replace("1.0.25", "1.0.24"),
+            // PyTorch engines are not shipped any more.
+            GOOD.replace("\"gguf\"", "\"torch\""),
+            GOOD.replace("\"metal\"", "\"mps\""),
             GOOD.replace("\"probe\"", "\"completed\""),
             GOOD.replace(":4,", ":3,"),
         ] {
