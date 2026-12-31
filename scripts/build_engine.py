@@ -59,7 +59,7 @@ YUE2CPP_ASSETS = {
     "darwin": ("v1.0.25", f"yue2cpp-{YUE2CPP_VERSION}-macos-arm64-metal.tar.gz",
                "80073d0ad213fb26dd497afffc74ff8160c5445995a70a735faa07e36d9aa828"),
     "win32": ("v1.0.25", f"yue2cpp-{YUE2CPP_VERSION}-windows-x64.zip",
-              "WIN_SHA"),
+              "59c37c6d73a771585d063836e48eb4833affda4808bb7e6dbec70e07789bf5aa"),
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")
