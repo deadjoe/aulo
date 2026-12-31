@@ -1,5 +1,10 @@
 # Validation record
 
+## Engine audit: one accepted advisory — 2026-12-31
+
+- `transformers` 5.24.1 has GHSA-p9cj-vqc4-6qf6 (CVE-2026-145808): the `transformers serve` HTTP server loads any model a client asks for. The engine ships no `transformers` command (the build keeps only `bin/python3`), and neither Aulo's bridge nor GROOVE starts that server, so it is accepted in `scripts/engine-locks/audit-ignore.txt` instead of moving off GROOVE's validated 5.24.1. The fix (5.25) needs huggingface-hub 2.4+, which GROOVE's Gradio 6.17.3 does not allow; it comes with a later GROOVE release.
+- `scripts/audit_engine.py` runs pip-audit on both locks with only the listed advisories accepted. An entry names one exact version; when no lock pins it any more the audit fails, so the entry is removed with the upgrade. Checked: passes with the entry; fails with the entry removed (the advisory is reported) and with the entry set to another version (stale). `runtime/tests/test_engine_audit.py` covers the parsing and the stale check offline.
+
 ## Polish batch 2 — 2026-12-30
 
 - A failed song's page leads with Try again (it showed a greyed-out Play, with Try again only in the list) and then shows the new attempt; a song being made leads with Stop. The extra "another version" button is gone from a failed song's page, where it repeated Try again.
