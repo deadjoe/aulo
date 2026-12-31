@@ -291,11 +291,7 @@ pub fn report_sections(r: ReportInputs) -> Vec<Section> {
             "Engine plan".into(),
             match plan {
                 Ok(p) => format!(
-                    "{}{}, songs up to about {}",
-                    match p.engine {
-                        crate::plan::Engine::Torch => "PyTorch",
-                        crate::plan::Engine::Gguf => "GGUF (yue2.cpp)",
-                    },
+                    "GGUF (yue2.cpp){}, songs up to about {}",
                     p.context_cap
                         .map(|c| format!(" with the small context ({c} tokens)"))
                         .unwrap_or_default(),
@@ -382,17 +378,10 @@ pub fn report_sections(r: ReportInputs) -> Vec<Section> {
         (
             "Versions".into(),
             match &engine {
-                // The Windows engine runs only yue2.cpp and ships without PyTorch.
-                Ok(e) => match e.torch_version.as_deref() {
-                    Some(torch) => format!(
-                        "GROOVE {}, PyTorch {torch}",
-                        e.engine_version.as_deref().unwrap_or("unknown")
-                    ),
-                    None => format!(
-                        "GROOVE {}, no PyTorch",
-                        e.engine_version.as_deref().unwrap_or("unknown")
-                    ),
-                },
+                Ok(e) => format!(
+                    "GROOVE {}",
+                    e.engine_version.as_deref().unwrap_or("unknown")
+                ),
                 Err(_) => "unknown".into(),
             },
         ),
@@ -692,9 +681,7 @@ mod tests {
                 blocker_title: None,
             },
             plan: Ok(crate::plan::Plan {
-                engine: crate::plan::Engine::Gguf,
                 context_cap: Some(crate::plan::SMALL_CONTEXT),
-                lyric_timing: false,
             }),
             creation: Err("not checked".into()),
             engine: Err("not started".into()),

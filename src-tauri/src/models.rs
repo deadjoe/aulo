@@ -79,19 +79,16 @@ impl Manifest {
         Ok(())
     }
 }
-/// The models this computer's engine runs, and nothing else: the PyTorch checkpoints
-/// (7.8 GB) or the GGUF files with the tokenizer and licences (4.3 GB). A computer
-/// without a plan gets none: guessing would download weights it may never use.
+/// The models the engine runs, and nothing else: the GGUF files with the tokenizer and
+/// licences (4.3 GB). A computer without a plan gets none: it could not make songs
+/// with them.
 pub fn manifest() -> Result<Manifest, String> {
-    let plan = crate::plan::current().map_err(String::from)?;
-    manifest_for(plan.engine)
+    crate::plan::current().map_err(String::from)?;
+    bundled_manifest()
 }
 
-pub fn manifest_for(engine: crate::plan::Engine) -> Result<Manifest, String> {
-    let text = match engine {
-        crate::plan::Engine::Torch => include_str!("../../manifests/music-models.json"),
-        crate::plan::Engine::Gguf => include_str!("../../manifests/music-models-gguf.json"),
-    };
+pub fn bundled_manifest() -> Result<Manifest, String> {
+    let text = include_str!("../../manifests/music-models-gguf.json");
     let m: Manifest = serde_json::from_str(text).map_err(|e| e.to_string())?;
     m.validate()?;
     Ok(m)

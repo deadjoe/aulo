@@ -1,5 +1,13 @@
 # Validation record
 
+## Lyrics in videos on Windows; no PyTorch on either platform (GROOVE 1.0.25) — 2026-12-31
+
+- GROOVE 1.0.25 times lyric lines in yue2.cpp (`yue-attend`, its patch 0003 to the pinned yue2.cpp, now `dda3571-g2`) instead of PyTorch. PyTorch was in the macOS engine only for that pass, so both engines now leave out torch, transformers, safetensors, huggingface-hub, tokenizers, sympy, networkx and gguf: the macOS lock goes from 46 packages to 12, the same twelve as Windows. The engine-audit advisory for transformers 5.24.1 no longer applies and its entry is removed from `scripts/engine-locks/audit-ignore.txt` (now empty).
+- The engine plan has no PyTorch engine and no `lyric_timing` flag any more: Lyrics in videos is offered on every supported computer, Windows included. The bridge's probe reports `metal` or `cuda` with the GGUF engine and nothing else; a missing yue2.cpp is a damaged install. The PyTorch model manifest (`manifests/music-models.json`) and its refresh script are gone, since no plan downloads it.
+- GROOVE's checks (in its own repository): yue-attend matches its PyTorch attention pass exactly on a tiny random model and within 1e-4 on weights; on the real Q8_0 model, a generated 40 s song's six line times came out identical to the PyTorch pass. On a 64 GB M1 Max, eight songs (403 lines): 382 line starts identical to GROOVE 1.0.24, no line shown or hidden differently, worst 1.68 s; 46 s for all eight instead of 118 s, 4.7 GB peak instead of 9.2 GB.
+- Through Aulo's bridge in an environment with only the engine's twelve packages (no torch, transformers or gguf) and a locally built yue2.cpp at `dda3571-g2`: the `lyrics` command timed that 40 s song with the downloaded GGUF files; all six lines identical to the PyTorch result.
+- Rust tests, clippy and rustfmt (Linux), component tests and production build, Prettier, runtime unit tests. Not tried yet: the packaged apps on the M1 Max and on the RTX 2070.
+
 ## Engine audit: one accepted advisory — 2026-12-31
 
 - `transformers` 5.24.1 has GHSA-p9cj-vqc4-6qf6 (CVE-2026-145808): the `transformers serve` HTTP server loads any model a client asks for. The engine ships no `transformers` command (the build keeps only `bin/python3`), and neither Aulo's bridge nor GROOVE starts that server, so it is accepted in `scripts/engine-locks/audit-ignore.txt` instead of moving off GROOVE's validated 5.24.1. The fix (5.25) needs huggingface-hub 2.4+, which GROOVE's Gradio 6.17.3 does not allow; it comes with a later GROOVE release.

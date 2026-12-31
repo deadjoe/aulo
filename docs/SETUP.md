@@ -30,11 +30,11 @@ A download keeps the computer from idle sleep while it runs. When the connection
 
 ## Catalog and storage
 
-`manifests/music-models.json` pins immutable official revisions for YuE2-3B and YuE2-Vae. The catalog contains 17 data/notice files totaling 7,794,565,436 bytes. Every file has a size and SHA-256 digest. The maintenance script reads pinned metadata and small files; it never downloads model weights.
+`manifests/music-models-gguf.json` pins immutable revisions: the GGUF files from `Serveurperso/YuE2-GGUF` and the tokenizer, configs and licences from the official YuE2-3B and YuE2-Vae repositories. The catalog contains 13 files totaling 4,343,339,457 bytes. Every file has a size and SHA-256 digest.
 
 Uninstalling: on Windows, ticking "Delete the application data" in the uninstaller (or passing `/DELETEAPPDATA`) deletes Aulo's data folder with its models, and also the `C:\ProgramData\Aulo\<account>\models` folder that accounts with non-English letters use, which Aulo records in `models-home.txt` (`src-tauri/windows/hooks.nsh`). Updates never delete models. On macOS, dragging Aulo to the Trash leaves its data folder; Settings › Music models › Remove deletes the models first. A folder the person chose is never deleted.
 
-Managed downloads use `<app-data>/models/yue2-source-v1/`. Existing selections must contain the `YuE2-3B/` and `YuE2-Vae/` subfolders. Imported files may use existing cache symlinks, but are never changed. Managed download paths reject symlinks. Selection is remembered in atomically replaced `models.json` only after successful validation.
+Managed downloads use `<app-data>/models/yue2-gguf-q8-v1/`. Existing selections must contain the `YuE2-3B/` and `YuE2-Vae/` subfolders. Imported files may use existing cache symlinks, but are never changed. Managed download paths reject symlinks. Selection is remembered in atomically replaced `models.json` only after successful validation.
 
 The initial space estimate subtracts existing complete/partial byte counts, files an earlier model set hands over unchanged, and the earlier set's remaining bytes (it is deleted before the download starts), and includes a 512 MiB reserve. The download size shown is only what still has to be fetched, and an update to a new model set says so. Existing files are then hashed, and space is rechecked per file before download. This estimate covers model preparation only, not a future packaged runtime, conversion scratch space, or generated audio. Unknown free space does not bypass the native storage check.
 

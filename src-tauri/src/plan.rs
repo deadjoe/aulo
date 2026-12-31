@@ -1,10 +1,9 @@
-//! Which music engine this computer uses, decided from its hardware alone.
+//! Whether this computer can make songs, and how, decided from its hardware alone.
 //!
-//! Both engines are YUE2 // GROOVE's: GGUF (yue2.cpp, through Metal on a Mac and
-//! CUDA on Windows) makes every song; PyTorch (the reference engine, on Apple
-//! silicon through MPS) is kept for development builds (`AULO_FORCE_ENGINE`).
-//! People never choose: a computer's hardware does not change, so the plan is the
-//! same on every start and nothing about it is shown or adjustable.
+//! Every song is made by YUE2 // GROOVE's GGUF engine (yue2.cpp, through Metal on a
+//! Mac and CUDA on Windows), which also times the lyric lines for videos. People never
+//! choose: a computer's hardware does not change, so the plan is the same on every
+//! start and nothing about it is shown or adjustable.
 
 use crate::Held;
 use std::{
@@ -16,33 +15,11 @@ use serde::Serialize;
 
 use crate::Hardware;
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Engine {
-    /// The reference engine: only development builds run it (`AULO_FORCE_ENGINE`).
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
-    Torch,
-    Gguf,
-}
-
-impl Engine {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Torch => "torch",
-            Self::Gguf => "gguf",
-        }
-    }
-
-    /// What a song records as its engine, for the time the next one should take. It
-    /// changes whenever an engine becomes much faster or slower, so that songs made
-    /// before say nothing about it: up to Aulo 0.9.2 the GGUF engine recorded "gguf".
-    pub fn pace(self) -> &'static str {
-        match self {
-            Self::Torch => "torch",
-            Self::Gguf => "gguf-abm3",
-        }
-    }
-}
+/// What a song records as its engine, for the time the next one should take. It
+/// changes whenever the engine becomes much faster or slower, so that songs made
+/// before say nothing about it: up to Aulo 0.9.2 the GGUF engine recorded "gguf",
+/// and songs from PyTorch builds recorded "torch".
+pub const PACE: &str = "gguf-abm3";
 
 /// The context limit yue2.cpp uses on 8 GB machines (GROOVE's SMALL_CARD_MAX_SEQ):
 /// about 5.5 GB at peak instead of 8.2 GB, and songs of up to about 4.9 minutes.
@@ -57,11 +34,8 @@ const SMALL_CONTEXT_SONG_SECONDS: u32 = 290;
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
-    pub engine: Engine,
     /// A smaller context for 8 GB machines; None for the full one.
     pub context_cap: Option<u32>,
-    /// Whether finished songs' lyric lines can be timed (lyrics in videos).
-    pub lyric_timing: bool,
 }
 
 impl Plan {
@@ -80,26 +54,20 @@ fn marketed(gib: f64) -> u32 {
     gib.round().max(0.0) as u32
 }
 
-/// The engine for this computer, or why it cannot make songs.
+/// The plan for this computer, or why it cannot make songs.
 ///
 /// - Mac with Apple silicon, 16 GB or more: GGUF on Metal. On an M1 Max it wrote 24
 ///   full songs 2.2× faster per second of music than PyTorch on MPS, and a blind
-///   listen of the pairs found no loss. Lyric timing runs in PyTorch on the GGUF
-///   file's own AR layers (GROOVE's `gguf_lyric_model`): under a 16 GB Mac's MPS
-///   limit (8.53 GiB, simulated) it timed a six-minute song with 3.7 GiB on the GPU.
+///   listen of the pairs found no loss. Lyric timing runs in yue2.cpp too (GROOVE's
+///   `yue-attend`): on an M1 Max eight songs took 46 s with 4.7 GB at peak.
 /// - Mac with Apple silicon, less than 16 GB: not supported. An 8 GB Mac's Metal limit
 ///   (about 5.33 GiB) leaves about 0.1 GiB above the GGUF engine's measured 5.24 GiB with
 ///   the small context, before macOS and Aulo itself take their share.
 /// - Windows with an NVIDIA card of 8 GB or more: GGUF on CUDA, the small context at 8 GB.
-///   Windows uses only the GGUF engine.
 pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
     match (h.platform.as_str(), h.arch.as_str()) {
         ("macos", "aarch64") => match marketed(h.memory_gi_b) {
-            16.. => Ok(Plan {
-                engine: Engine::Gguf,
-                context_cap: None,
-                lyric_timing: true,
-            }),
+            16.. => Ok(Plan { context_cap: None }),
             _ => Err(SMALL_MAC),
         },
         ("windows", "x86_64") => {
@@ -118,10 +86,7 @@ pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
                 return Err(OLD_DRIVER);
             }
             Ok(Plan {
-                engine: Engine::Gguf,
                 context_cap: (memory <= 8).then_some(SMALL_CONTEXT),
-                // The Windows engine has no GPU PyTorch to time lyrics with.
-                lyric_timing: false,
             })
         }
         ("macos", _) => Err("Aulo needs a Mac with Apple silicon to make music."),
@@ -227,20 +192,6 @@ static DECISION: Mutex<Decision> = Mutex::new(Decision(None));
 /// This computer's plan. Once found it holds for the run; until then it is looked
 /// at again every `RETRY_AFTER`, and at once when the person checks again.
 pub fn current() -> Result<Plan, &'static str> {
-    // Development builds can try the other engine on the same computer.
-    #[cfg(debug_assertions)]
-    if let Ok(forced) = std::env::var("AULO_FORCE_ENGINE") {
-        let engine = if forced == "gguf" {
-            Engine::Gguf
-        } else {
-            Engine::Torch
-        };
-        return Ok(Plan {
-            engine,
-            context_cap: None,
-            lyric_timing: cfg!(target_os = "macos"),
-        });
-    }
     DECISION.held().get(Instant::now(), || {
         plan(&crate::collect_hardware(std::env::temp_dir()))
     })
@@ -295,27 +246,16 @@ mod tests {
         }
     }
 
-    const MAC: Plan = Plan {
-        engine: Engine::Gguf,
-        context_cap: None,
-        lyric_timing: true,
-    };
-    const GGUF: Plan = Plan {
-        engine: Engine::Gguf,
-        context_cap: None,
-        lyric_timing: false,
-    };
-    const GGUF_SMALL: Plan = Plan {
-        engine: Engine::Gguf,
+    const FULL: Plan = Plan { context_cap: None };
+    const SMALL: Plan = Plan {
         context_cap: Some(SMALL_CONTEXT),
-        lyric_timing: false,
     };
 
     #[test]
-    fn macs_with_16_gb_or_more_use_gguf_and_time_lyrics() {
+    fn macs_with_16_gb_or_more_use_the_full_context() {
         // A 16 GB Mac reports a little under 16 GiB and still counts as 16.
         for memory in [15.6, 16.0, 18.0, 22.4, 23.6, 32.0, 64.0] {
-            assert_eq!(plan(&mac(memory)), Ok(MAC), "{memory}");
+            assert_eq!(plan(&mac(memory)), Ok(FULL), "{memory}");
         }
     }
 
@@ -329,16 +269,11 @@ mod tests {
     }
 
     #[test]
-    fn windows_only_ever_uses_gguf() {
-        for vram in [8.0, 11.8, 12.0, 16.0, 24.0, 32.0] {
-            assert_eq!(
-                plan(&pc(Some(vram))).unwrap().engine,
-                Engine::Gguf,
-                "{vram}"
-            );
+    fn windows_needs_8_gb_and_takes_the_small_context_at_8() {
+        for vram in [11.8, 12.0, 16.0, 24.0, 32.0] {
+            assert_eq!(plan(&pc(Some(vram))), Ok(FULL), "{vram}");
         }
-        assert_eq!(plan(&pc(Some(7.9))), Ok(GGUF_SMALL));
-        assert_eq!(plan(&pc(Some(12.0))), Ok(GGUF));
+        assert_eq!(plan(&pc(Some(7.9))), Ok(SMALL));
         assert!(plan(&pc(Some(6.0))).unwrap_err().contains("8 GB"));
         assert!(plan(&pc(None))
             .unwrap_err()
@@ -349,13 +284,13 @@ mod tests {
     fn a_plan_once_found_never_changes_during_the_run() {
         let mut decision = Decision::default();
         let start = Instant::now();
-        assert_eq!(decision.get(start, || Ok(GGUF)), Ok(GGUF));
+        assert_eq!(decision.get(start, || Ok(FULL)), Ok(FULL));
         // Neither time nor a new check replaces it.
         let later = start + Duration::from_secs(86_400);
-        assert_eq!(decision.get(later, || unreachable!()), Ok(GGUF));
-        decision.recheck(later, Ok(MAC));
+        assert_eq!(decision.get(later, || unreachable!()), Ok(FULL));
+        decision.recheck(later, Ok(SMALL));
         decision.recheck(later, Err("no card"));
-        assert_eq!(decision.get(later, || unreachable!()), Ok(GGUF));
+        assert_eq!(decision.get(later, || unreachable!()), Ok(FULL));
     }
 
     #[test]
@@ -369,22 +304,18 @@ mod tests {
             Err("no card")
         );
         // Asked again on its own after a while...
-        assert_eq!(
-            decision.get(start + RETRY_AFTER, || Ok(GGUF_SMALL)),
-            Ok(GGUF_SMALL)
-        );
+        assert_eq!(decision.get(start + RETRY_AFTER, || Ok(SMALL)), Ok(SMALL));
         // ...or at once when the person checks again after updating the driver.
         let mut decision = Decision::default();
         assert!(decision.get(start, || Err("no card")).is_err());
-        decision.recheck(start, Ok(GGUF));
-        assert_eq!(decision.get(start, || unreachable!()), Ok(GGUF));
+        decision.recheck(start, Ok(FULL));
+        assert_eq!(decision.get(start, || unreachable!()), Ok(FULL));
     }
 
     #[test]
     fn songs_are_shorter_with_the_small_context() {
-        assert_eq!(MAC.max_song_seconds(), 360);
-        assert_eq!(GGUF.max_song_seconds(), 360);
-        assert_eq!(GGUF_SMALL.max_song_seconds(), 290);
+        assert_eq!(FULL.max_song_seconds(), 360);
+        assert_eq!(SMALL.max_song_seconds(), 290);
     }
 
     #[test]
@@ -434,11 +365,11 @@ mod tests {
         // Turing compiles the engine's PTX: it needs a CUDA 12.8 driver.
         let turing = |driver| card("NVIDIA GeForce RTX 2080", 8.0, Some(driver), Some("7.5"));
         assert_eq!(plan(&turing("566.36")), Err(OLD_DRIVER));
-        assert_eq!(plan(&turing("570.65")), Ok(GGUF_SMALL));
+        assert_eq!(plan(&turing("570.65")), Ok(SMALL));
         // Newer cards run its machine code on any CUDA 12 driver.
         let ampere = |driver| card("NVIDIA GeForce RTX 3060", 12.0, Some(driver), Some("8.6"));
-        assert_eq!(plan(&ampere("566.36")), Ok(GGUF));
-        assert_eq!(plan(&ampere("528.33")), Ok(GGUF));
+        assert_eq!(plan(&ampere("566.36")), Ok(FULL));
+        assert_eq!(plan(&ampere("528.33")), Ok(FULL));
         assert_eq!(plan(&ampere("527.56")), Err(OLD_DRIVER));
         // A driver too old to report a capability is too old for CUDA 12 as well.
         assert_eq!(
@@ -452,7 +383,7 @@ mod tests {
         let start = Instant::now();
         assert!(decision.get(start, || plan(&turing("566.36"))).is_err());
         decision.recheck(start, plan(&turing("572.83")));
-        assert_eq!(decision.get(start, || unreachable!()), Ok(GGUF_SMALL));
+        assert_eq!(decision.get(start, || unreachable!()), Ok(SMALL));
     }
 
     #[test]

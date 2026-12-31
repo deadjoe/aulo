@@ -23,7 +23,7 @@ import threading
 import traceback
 
 PROTOCOL_VERSION = 4
-GROOVE_VERSION = "1.0.24"
+GROOVE_VERSION = "1.0.25"
 YUE_VERSION = "0.1.6"
 # One generate line at its longest (every lyric character escaped to six bytes, long
 # folder paths) is about 120 KB; Aulo checks that it fits (songs/tests.rs).
@@ -46,7 +46,6 @@ ABC_SAMPLING = {"temperature": 0.7, "top_p": 0.9, "top_k": 30, "repetition_penal
                 "penalty_window": 100, "min_tokens": 32, "max_tokens": 5000}
 SEMANTIC_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 100, "repetition_penalty": 1.2,
                      "penalty_window": 50, "min_tokens": 200, "max_tokens": 9000}
-MEMORY_BUDGET_GIB = 24
 ODE_STEPS = 32
 
 # Instrumentals are GROOVE's INSTRUMENTAL (yue2_groove.instrumental, upstream's yue2-music
@@ -70,7 +69,7 @@ GENDER_WORDS = {
 
 
 # Why a song failed, as one of a few reasons the app can explain and act on. Matched on
-# the error text GROOVE, PyTorch and yue2.cpp produce; anything else is "unknown".
+# the error text GROOVE and yue2.cpp produce; anything else is "unknown".
 FAILURE_PATTERNS = (
     ("lyrics_too_long", re.compile(r"leaves no room for a song", re.I)),
     ("out_of_memory", re.compile(
@@ -83,7 +82,7 @@ FAILURE_PATTERNS = (
     ("folder_name", re.compile(r"non-ASCII characters", re.I)),
     ("engine_damaged", re.compile(r"no prebuilt yue2\.cpp|yue2\.cpp binaries", re.I)),
     ("models_damaged", re.compile(
-        r"model folder is incomplete|no safetensors weights|SafetensorError|HeaderTooLarge"
+        r"model folder is incomplete"
         r"|gguf_init_from_|is truncated or corrupt|failed to open \S.*\.gguf"
         r"|failed to parse \S.*\.gguf|cannot load .*\.gguf", re.I)),
 )
@@ -175,9 +174,6 @@ def song_texts(request):
 
 
 def inspect_runtime():
-    # Offline is enforced before importing the engine, not left to the UI.
-    os.environ["HF_HUB_OFFLINE"] = "1"
-    os.environ["TRANSFORMERS_OFFLINE"] = "1"
     groove = importlib.metadata.version("yue2-groove")
     yue = importlib.metadata.version("yue2-infer")
     if groove != GROOVE_VERSION or yue != YUE_VERSION:
@@ -185,43 +181,15 @@ def inspect_runtime():
     from yue2_groove import adapter, gguf_engine
 
     adapter._require()
-    try:
-        import torch
-    except ImportError:
-        # The Windows engine ships without PyTorch: yue2.cpp brings its own CUDA, and GROOVE's
-        # GGUF engine needs nothing from torch there. The device is what yue2.cpp would use.
-        torch = None
-        device = "cuda" if gguf_engine.nvidia_total_vram_gib() is not None else "cpu"
+    # The engine is GROOVE's GGUF engine alone: yue2.cpp brings its own Metal or CUDA, and
+    # nothing here imports PyTorch. The device is the one yue2.cpp uses.
+    if sys.platform == "darwin":
+        device = "metal"
     else:
-        device = "cuda" if torch.cuda.is_available() else (
-            "mps" if torch.backends.mps.is_available() else "cpu"
-        )
-    wanted = os.environ.get("AULO_ENGINE") or None
-    if wanted not in (None, "gguf", "torch"):
-        raise ValueError("Unknown engine.")
-    backend = select_backend(device, adapter, gguf_engine, wanted)
-    reason = None
-    if backend is None:
-        reason = "missing_engine" if wanted == "gguf" else "no_accelerator"
-    return {"engineVersion": groove, "yueVersion": yue, "torchVersion": str(torch.__version__) if torch else None,
-            "device": device, "backend": backend, "reason": reason}
-
-
-def select_backend(device, adapter, gguf_engine, wanted=None):
-    """The engine Aulo decided on for this computer (``AULO_ENGINE``: ``gguf`` or ``torch``),
-    or, without a decision (development), GROOVE's own BACKEND=auto rule. Adds GROOVE's
-    FlashAttention fallback. None when this computer cannot run it."""
-    if wanted == "gguf":
-        return "gguf" if gguf_engine.available() else None
-    if wanted is None:
-        backend, _ = gguf_engine.auto_backend(device, gguf_engine.cuda_total_vram_gib())
-        if backend == "gguf":
-            return "gguf"
-    if device == "cpu":
-        return None  # GROOVE would run for hours on a CPU; Aulo does not offer that.
-    if device == "cuda" and not adapter.cuda_flash_attention_usable():
-        return "torch-eager"
-    return "torch"
+        device = "cuda" if gguf_engine.nvidia_total_vram_gib() is not None else "cpu"
+    # No backend only when yue2.cpp is missing: a damaged install.
+    backend = "gguf" if gguf_engine.available() else None
+    return {"engineVersion": groove, "yueVersion": yue, "device": device, "backend": backend}
 
 
 def validate_request(request):
@@ -288,35 +256,11 @@ def validate_command(command):
     return operation
 
 
-def load_engine(adapter, gguf_engine, runtime, model, vae, report):
-    if runtime["backend"] == "gguf":
-        return gguf_engine.GgufPipeline.open(
-            model_dir=model, vae_dir=vae, ode_steps=ODE_STEPS, vae_core_frames=None,
-            log=lambda _line: report("progress", stage="preparing"),
-        )
-    pipe, _ = adapter.load_pipeline(
-        str(model), vae=str(vae), device=runtime["device"], dtype="bfloat16",
-        backend=runtime["backend"], quantization="none", offload_ar=False,
-        memory_budget_gib=MEMORY_BUDGET_GIB, ode_steps=ODE_STEPS, vae_core_frames=None,
-        revision=None, vae_revision=None, local_files_only=True,
+def load_engine(gguf_engine, model, vae, report):
+    return gguf_engine.GgufPipeline.open(
+        model_dir=model, vae_dir=vae, ode_steps=ODE_STEPS, vae_core_frames=None,
+        log=lambda _line: report("progress", stage="preparing"),
     )
-    return pipe
-
-
-def fit_semantic_budget(adapter, gguf_engine, pipe, request, abc_sampling, semantic):
-    """GROOVE's runtime.fit_semantic_budget: trim the song budget to the model's context."""
-    tokenizer = getattr(pipe, "tokenizer", None)
-    if tokenizer is None:
-        return semantic
-    _, capped = gguf_engine.semantic_budget(
-        request, tokenizer, abc_sampling, semantic, gguf_engine.CONTEXT
-    )
-    if capped >= semantic.max_tokens:
-        return semantic
-    fields = {name: getattr(semantic, name) for name in adapter.sampling_fields(semantic)}
-    fields["max_tokens"] = capped
-    fields["min_tokens"] = min(fields["min_tokens"], capped)
-    return adapter.sampling(**fields)
 
 
 def with_finished_score(adapter, pipe, fields, *, abc_sampling, cancelled, on_token):
@@ -349,11 +293,11 @@ class Engine:
         self.key = None
 
     def pipeline(self, adapter, gguf_engine, model, vae, report):
-        key = (str(model), str(vae), self.runtime["backend"])
+        key = (str(model), str(vae))
         if self.pipe is not None and self.key == key:
             return self.pipe
         self.close(adapter)
-        self.pipe = load_engine(adapter, gguf_engine, self.runtime, model, vae, report)
+        self.pipe = load_engine(gguf_engine, model, vae, report)
         self.key = key
         return self.pipe
 
@@ -369,7 +313,7 @@ class Engine:
     def loaded(self, adapter, gguf_engine, request, report):
         """The pipeline for ``request``'s model folder, loading it when needed."""
         if self.runtime.get("backend") is None:
-            raise RuntimeError("A supported accelerator is required.")
+            raise RuntimeError("The engine has no yue2.cpp binaries.")
         root = Path(request["modelRoot"]).resolve(strict=True)
         model, vae = root / "YuE2-3B", root / "YuE2-Vae"
         if not model.is_dir() or not vae.is_dir():
@@ -379,23 +323,20 @@ class Engine:
     def lyrics(self, request, report, cancelled):
         """Time the lyric lines of the finished song in ``outputRoot/workId`` with GROOVE's
         lyric timing (YuE2's own attention) and save them there as lyrics-timing.json.
-        With the GGUF engine GROOVE reads the AR layers back from the GGUF file for this
-        one pass and lets them go afterwards."""
+        yue2.cpp runs the pass on the GGUF file (GROOVE's ``yue-attend``) in a process of
+        its own, so nothing stays in memory afterwards."""
         from yue2_groove import adapter, gguf_engine, lyric_timing
 
         work = Path(request["outputRoot"]) / request["workId"]
         if not (work / "semantic.npy").is_file() or not (work / "prefix.npy").is_file():
             raise FileNotFoundError("This song has no saved performance to time.")
-        try:
-            report("progress", stage="preparing")
-            pipe = self.loaded(adapter, gguf_engine, request, report)
-            if cancelled():
-                raise InterruptedError("Cancelled before timing the lyrics")
-            report("progress", stage="lyrics")
-            lines = lyric_timing.compute(pipe, work, cancelled=cancelled)
-            return {"lyrics": lyric_timing.FILE, "lines": len(lines)}
-        finally:
-            release_cache()
+        report("progress", stage="preparing")
+        pipe = self.loaded(adapter, gguf_engine, request, report)
+        if cancelled():
+            raise InterruptedError("Cancelled before timing the lyrics")
+        report("progress", stage="lyrics")
+        lines = lyric_timing.compute(pipe, work, cancelled=cancelled)
+        return {"lyrics": lyric_timing.FILE, "lines": len(lines)}
 
     def generate(self, request, report, cancelled):
         """Generate one song into ``outputRoot/workId``; returns the playable result."""
@@ -403,7 +344,7 @@ class Engine:
         import soundfile
 
         if self.runtime.get("backend") is None:
-            raise RuntimeError("A supported accelerator is required.")
+            raise RuntimeError("The engine has no yue2.cpp binaries.")
         style, lyrics = song_texts(request)
         output = Path(request["outputRoot"])
         output.mkdir(parents=True, exist_ok=True)
@@ -457,8 +398,6 @@ class Engine:
                 )
             semantic = adapter.sampling(**(SEMANTIC_SAMPLING | {
                 "temperature": semantic_temperature(request.get("weirdness", 50))}))
-            semantic = fit_semantic_budget(adapter, gguf_engine, pipe, song_request,
-                                           abc_sampling, semantic)
             song = adapter.generate(
                 pipe, song_request, abc_sampling=abc_sampling, semantic_sampling=semantic,
                 cancelled=cancelled, on_token=on_token, on_progress=on_progress,
@@ -482,22 +421,6 @@ class Engine:
             state = "cancelled" if isinstance(error, InterruptedError) else "failed"
             pending.write_text(json.dumps({"state": state}), encoding="utf-8")
             raise
-        finally:
-            release_cache()
-
-
-def release_cache():
-    """Return scratch memory between songs; the loaded weights stay resident."""
-    with contextlib.suppress(Exception):
-        import gc
-
-        import torch
-
-        gc.collect()
-        if torch.backends.mps.is_available():
-            torch.mps.empty_cache()
-        elif torch.cuda.is_available():
-            torch.cuda.empty_cache()
 
 
 class Commands:

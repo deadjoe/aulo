@@ -3,8 +3,7 @@
 //! GROOVE times a finished song's lyric lines from YuE2's own attention while it sang
 //! (`yue2_groove.lyric_timing`, run by the engine's `lyrics` command). The answer is
 //! saved beside the song as `lyrics-timing.json` and reused for every later video.
-//! The pass runs in PyTorch on the GGUF file's own layers (GROOVE's `gguf_lyric_model`),
-//! so Windows, whose PyTorch has no GPU, cannot time lyrics yet.
+//! The pass runs in yue2.cpp (GROOVE's `yue-attend`) on Macs and Windows PCs alike.
 use crate::songs::{SongRequest, SongService, SongState};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, time::Duration};
@@ -80,21 +79,8 @@ pub fn has_words(request: &SongRequest) -> bool {
         })
 }
 
-/// Whether this computer's engine can time lyrics.
-pub fn available() -> bool {
-    crate::plan::current().is_ok_and(|plan| plan.lyric_timing)
-}
-
 pub(crate) fn saved(folder: &Path) -> Option<Vec<LyricLine>> {
     shown_lines(&fs::read(folder.join(FILE)).ok()?)
-}
-
-/// Settings › Lyrics in videos is offered only where the engine can time them.
-#[tauri::command]
-pub async fn video_lyrics_available() -> bool {
-    tauri::async_runtime::spawn_blocking(available)
-        .await
-        .unwrap_or(false)
 }
 
 /// The timed lines of a finished song, timing them first when they never were. An
@@ -127,8 +113,9 @@ pub async fn song_lyrics(
         if let Some(lines) = saved(&folder) {
             return Ok(Some(lines));
         }
-        if !available() {
-            return Err("Lyrics in videos aren’t available on this computer yet.".to_string());
+        if let Err(reason) = crate::plan::current() {
+            // The engine that times lyrics does not run on this computer.
+            return Err(reason.to_string());
         }
         use tauri::Manager;
         let jobs = app.state::<crate::video::VideoJobs>();

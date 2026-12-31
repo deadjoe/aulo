@@ -104,30 +104,6 @@ class BridgeTests(unittest.TestCase):
         style, _ = bridge.song_texts({"style": "pop\nfemale singer", "lyrics": "x", "vocal": "female"})
         self.assertEqual(style, "pop\nfemale singer, female vocal")
 
-    def test_backend_selection_delegates_to_groove(self):
-        adapter, gguf = Mock(), Mock()
-        gguf.auto_backend.return_value = ("gguf", "small card")
-        self.assertEqual(bridge.select_backend("cuda", adapter, gguf), "gguf")
-        gguf.auto_backend.return_value = ("torch", "")
-        adapter.cuda_flash_attention_usable.return_value = False
-        self.assertEqual(bridge.select_backend("cuda", adapter, gguf), "torch-eager")
-        self.assertEqual(bridge.select_backend("mps", adapter, gguf), "torch")
-        self.assertIsNone(bridge.select_backend("cpu", adapter, gguf))
-
-    def test_the_planned_engine_is_used_and_never_swapped(self):
-        adapter, gguf = Mock(), Mock()
-        gguf.auto_backend.return_value = ("torch", "")
-        gguf.available.return_value = True
-        self.assertEqual(bridge.select_backend("mps", adapter, gguf, "gguf"), "gguf")
-        self.assertEqual(bridge.select_backend("cpu", adapter, gguf, "gguf"), "gguf")
-        # Missing yue2.cpp binaries are reported, not replaced by another engine.
-        gguf.available.return_value = False
-        self.assertIsNone(bridge.select_backend("mps", adapter, gguf, "gguf"))
-        gguf.auto_backend.return_value = ("gguf", "small card")
-        self.assertEqual(bridge.select_backend("mps", adapter, gguf, "torch"), "torch")
-        self.assertIsNone(bridge.select_backend("cpu", adapter, gguf, "torch"))
-        gguf.auto_backend.assert_not_called()
-
     def test_error_protocol_is_clean_and_exit_is_nonzero(self):
         result = subprocess.run([sys.executable, "-I", str(BRIDGE)], input=b"{}\n",
                                 capture_output=True, timeout=10)
@@ -219,13 +195,12 @@ class BridgeTests(unittest.TestCase):
 
     def fake_engine(self):
         adapter = Mock()
-        adapter.load_pipeline.return_value = ("pipeline", "bfloat16")
         adapter.plan.return_value = types.SimpleNamespace(abc="X:1", truncated=False)
         adapter.generate.return_value.save_artifacts.side_effect = (
             lambda target: (target / "audio.flac").write_bytes(b"test fixture")
         )
         gguf = Mock()
-        gguf.semantic_budget.return_value = (100, 9000)
+        gguf.GgufPipeline.open.return_value = "pipeline"
         soundfile = Mock()
         soundfile.info.return_value = types.SimpleNamespace(frames=48000, samplerate=48000,
                                                             duration=1.0)
@@ -240,18 +215,18 @@ class BridgeTests(unittest.TestCase):
             root = Path(directory)
             (root / "YuE2-3B").mkdir()
             (root / "YuE2-Vae").mkdir()
-            adapter, _, soundfile, modules = self.fake_engine()
+            adapter, gguf, soundfile, modules = self.fake_engine()
             request = generate_request(directory, styleInfluence=50, weirdness=100, seed=1234)
-            runtime = {"device": "mps", "backend": "torch"}
+            runtime = {"device": "metal", "backend": "gguf"}
             with patch.dict(sys.modules, modules):
                 engine = bridge.Engine(runtime)
                 record = engine.generate(request, Mock(), lambda: False)
                 work = root / "works" / WORK_ID
                 self.assertEqual(record["duration"], 1.0)
                 self.assertFalse((work / "pending.json").exists())
-                load = adapter.load_pipeline.call_args.kwargs
-                self.assertTrue(load["local_files_only"])
-                self.assertEqual((load["backend"], load["ode_steps"]), ("torch", 32))
+                load = gguf.GgufPipeline.open.call_args.kwargs
+                self.assertEqual(load["model_dir"], root.resolve() / "YuE2-3B")
+                self.assertEqual(load["ode_steps"], 32)
                 self.assertEqual(adapter.song_request.call_args.kwargs["cfg_scale"], 2.25)
                 self.assertEqual(adapter.song_request.call_args.kwargs["seed"], 1234)
                 self.assertEqual(adapter.sampling.call_args_list[1].kwargs["temperature"], 1.25)
@@ -262,7 +237,7 @@ class BridgeTests(unittest.TestCase):
                 soundfile.info.side_effect = RuntimeError("invalid audio")
                 with self.assertRaises(RuntimeError):
                     engine.generate(request, Mock(), lambda: False)
-                adapter.load_pipeline.assert_called_once()
+                gguf.GgufPipeline.open.assert_called_once()
                 engine.close(adapter)
                 adapter.close_pipeline.assert_called_once_with("pipeline")
                 pending = json.loads((work / "pending.json").read_text())
@@ -275,14 +250,12 @@ class BridgeTests(unittest.TestCase):
             (root / "YuE2-3B").mkdir()
             (root / "YuE2-Vae").mkdir()
             adapter, gguf, _, modules = self.fake_engine()
-            adapter.load_pipeline.return_value = (types.SimpleNamespace(tokenizer="tokenizer"),
-                                                  "bfloat16")
             adapter.song_request.side_effect = lambda **fields: types.SimpleNamespace(**fields)
             adapter.sampling.side_effect = lambda **fields: types.SimpleNamespace(**fields)
             adapter.plan.side_effect = [types.SimpleNamespace(abc=abc, truncated=cut)
                                         for abc, cut in plans]
             with patch.dict(sys.modules, modules):
-                bridge.Engine({"device": "mps", "backend": "torch"}).generate(
+                bridge.Engine({"device": "metal", "backend": "gguf"}).generate(
                     generate_request(directory, seed=seed), Mock(), cancelled)
         return adapter, gguf
 
@@ -290,10 +263,8 @@ class BridgeTests(unittest.TestCase):
         adapter, gguf = self.sung_run([("score", False)])
         adapter.plan.assert_called_once()
         self.assertEqual(adapter.plan.call_args.kwargs["abc_sampling"].max_tokens, 5000)
-        sung = adapter.generate.call_args.args[1]
-        self.assertEqual((sung.abc, sung.seed), ("score", 7))
-        # The song's room is counted from the score it really has.
-        self.assertIs(gguf.semantic_budget.call_args.args[0], sung)
+        pipe, sung = adapter.generate.call_args.args
+        self.assertEqual((pipe, sung.abc, sung.seed), ("pipeline", "score", 7))
 
     def test_an_unfinished_score_is_written_once_more(self):
         for plans, used in (([("cut", True), ("whole", False)], "whole"),
@@ -322,8 +293,6 @@ class BridgeTests(unittest.TestCase):
         (root / "YuE2-3B").mkdir()
         (root / "YuE2-Vae").mkdir()
         adapter, gguf, _, modules = self.fake_engine()
-        adapter.load_pipeline.return_value = (types.SimpleNamespace(tokenizer="tokenizer"),
-                                              "bfloat16")
         adapter.song_request.return_value = "typed-request"
         adapter.sampling.side_effect = lambda **fields: types.SimpleNamespace(**fields)
         instrumental = modules["yue2_groove"].instrumental
@@ -344,14 +313,14 @@ class BridgeTests(unittest.TestCase):
                                        instrumental=True, vocal="female", seed=7)
             cancelled = Mock(return_value=False)
             with patch.dict(sys.modules, modules):
-                bridge.Engine({"device": "mps", "backend": "torch"}).generate(
+                bridge.Engine({"device": "metal", "backend": "gguf"}).generate(
                     request, lambda event, **fields: events.append(fields.get("stage")), cancelled)
             typed = adapter.song_request.call_args.kwargs
             self.assertEqual((typed["style"], typed["lyrics"], typed["cot"], typed["seed"]),
                              ("lofi, female vocal", "", "full", 7))
             pipe, plan = instrumental.prepare.call_args.args
             options = instrumental.prepare.call_args.kwargs
-            self.assertEqual((pipe.tokenizer, plan), ("tokenizer", "typed-request"))
+            self.assertEqual((pipe, plan), ("pipeline", "typed-request"))
             self.assertEqual(options["retries"], bridge.INSTRUMENTAL_REPLANS)
             self.assertEqual(options["retries"], 1)
             self.assertIs(options["cancelled"], cancelled)
@@ -359,8 +328,7 @@ class BridgeTests(unittest.TestCase):
             prepared, work = instrumental.save.call_args.args
             self.assertEqual(prepared.request, "score-request")
             self.assertEqual(work, Path(directory) / "works" / WORK_ID)
-            # The song budget and the render both use the score GROOVE prepared.
-            self.assertEqual(gguf.semantic_budget.call_args.args[0], "score-request")
+            # The render plays the score GROOVE prepared.
             self.assertEqual(adapter.generate.call_args.args[1], "score-request")
             self.assertIs(adapter.generate.call_args.kwargs["cancelled"], cancelled)
             self.assertEqual(events[:3], ["preparing", "writing", "writing"])
@@ -374,27 +342,25 @@ class BridgeTests(unittest.TestCase):
                 instrumental.prepare.side_effect = error
                 request = generate_request(directory, lyrics="", instrumental=True)
                 with patch.dict(sys.modules, modules), self.assertRaises(type(error)):
-                    bridge.Engine({"device": "mps", "backend": "torch"}).generate(
+                    bridge.Engine({"device": "metal", "backend": "gguf"}).generate(
                         request, Mock(), lambda: False)
                 adapter.generate.assert_not_called()
                 instrumental.save.assert_not_called()
                 pending = Path(directory) / "works" / WORK_ID / "pending.json"
                 self.assertEqual(json.loads(pending.read_text())["state"], state)
 
-    def test_gguf_engine_is_opened_through_groove(self):
+    def test_the_gguf_engine_is_opened_through_groove(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "YuE2-3B").mkdir()
             (root / "YuE2-Vae").mkdir()
             adapter, gguf, _, modules = self.fake_engine()
-            gguf.GgufPipeline.open.return_value = "gguf-pipeline"
             with patch.dict(sys.modules, modules):
                 engine = bridge.Engine({"device": "cuda", "backend": "gguf"})
                 engine.generate(generate_request(directory), Mock(), lambda: False)
                 engine.close(adapter)
-            adapter.load_pipeline.assert_not_called()
             self.assertEqual(gguf.GgufPipeline.open.call_args.kwargs["ode_steps"], 32)
-            adapter.close_pipeline.assert_called_once_with("gguf-pipeline")
+            adapter.close_pipeline.assert_called_once_with("pipeline")
 
     def test_cancellation_is_recorded(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -404,7 +370,7 @@ class BridgeTests(unittest.TestCase):
             adapter, _, _, modules = self.fake_engine()
             adapter.generate.side_effect = InterruptedError("Cancelled")
             with patch.dict(sys.modules, modules), self.assertRaises(InterruptedError):
-                bridge.Engine({"device": "mps", "backend": "torch"}).generate(
+                bridge.Engine({"device": "metal", "backend": "gguf"}).generate(
                     generate_request(directory), Mock(), lambda: True)
             pending = json.loads((root / "works" / WORK_ID / "pending.json").read_text())
             self.assertEqual(pending["state"], "cancelled")
@@ -421,7 +387,7 @@ class BridgeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bridge.validate_command(request | update)
 
-    def test_lyrics_are_timed_by_groove_with_the_loaded_model(self):
+    def test_lyrics_are_timed_by_groove_with_the_loaded_engine(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "YuE2-3B").mkdir()
@@ -430,93 +396,66 @@ class BridgeTests(unittest.TestCase):
             work.mkdir(parents=True)
             for name in ("prefix.npy", "semantic.npy"):
                 (work / name).write_bytes(b"test fixture")
-            adapter, _, _, modules = self.fake_engine()
+            _, gguf, _, modules = self.fake_engine()
             timing = Mock(FILE="lyrics-timing.json")
             timing.compute.return_value = [{"text": "a line"}] * 3
             modules["yue2_groove"].lyric_timing = timing
             report = Mock()
             with patch.dict(sys.modules, modules):
-                engine = bridge.Engine({"device": "mps", "backend": "torch"})
+                engine = bridge.Engine({"device": "metal", "backend": "gguf"})
                 result = engine.lyrics(self.lyrics_request(directory), report, lambda: False)
-                # The model stays loaded for songs and later lyrics.
+                # The engine stays open for songs and later lyrics.
                 engine.lyrics(self.lyrics_request(directory), report, lambda: False)
             self.assertEqual(result, {"lyrics": "lyrics-timing.json", "lines": 3})
             self.assertEqual(timing.compute.call_args.args, ("pipeline", work))
-            adapter.load_pipeline.assert_called_once()
+            gguf.GgufPipeline.open.assert_called_once()
             self.assertIn(("progress",), [c.args for c in report.call_args_list])
             self.assertIn({"stage": "lyrics"}, [c.kwargs for c in report.call_args_list])
             self.assertFalse((work / "pending.json").exists())
 
-    def test_lyrics_are_timed_with_the_gguf_engine_too(self):
+    def test_lyrics_need_a_finished_song(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "YuE2-3B").mkdir()
-            (root / "YuE2-Vae").mkdir()
-            work = root / "works" / WORK_ID
-            work.mkdir(parents=True)
-            for name in ("prefix.npy", "semantic.npy"):
-                (work / name).write_bytes(b"test fixture")
-            adapter, gguf, _, modules = self.fake_engine()
-            gguf.GgufPipeline.open.return_value = "gguf pipeline"
-            timing = Mock(FILE="lyrics-timing.json")
-            timing.compute.return_value = [{"text": "a line"}] * 2
-            modules["yue2_groove"].lyric_timing = timing
-            with patch.dict(sys.modules, modules):
-                engine = bridge.Engine({"device": "mps", "backend": "gguf"})
-                result = engine.lyrics(self.lyrics_request(directory), Mock(), lambda: False)
-            self.assertEqual(result, {"lyrics": "lyrics-timing.json", "lines": 2})
-            self.assertEqual(timing.compute.call_args.args, ("gguf pipeline", work))
-            adapter.load_pipeline.assert_not_called()
-
-    def test_lyrics_need_a_finished_song_with_either_engine(self):
-        with tempfile.TemporaryDirectory() as directory:
-            adapter, _, _, modules = self.fake_engine()
+            _, gguf, _, modules = self.fake_engine()
             modules["yue2_groove"].lyric_timing = Mock()
             with patch.dict(sys.modules, modules):
-                for runtime in ({"device": "mps", "backend": "torch"},
-                                {"device": "mps", "backend": "gguf"}):
-                    with self.assertRaises(FileNotFoundError):
-                        bridge.Engine(runtime).lyrics(
-                            self.lyrics_request(directory), Mock(), lambda: False)
-            adapter.load_pipeline.assert_not_called()
+                with self.assertRaises(FileNotFoundError):
+                    bridge.Engine({"device": "metal", "backend": "gguf"}).lyrics(
+                        self.lyrics_request(directory), Mock(), lambda: False)
+            gguf.GgufPipeline.open.assert_not_called()
 
-    def test_cpu_fallback_is_not_silent(self):
+    def test_an_engine_without_yue2cpp_says_it_is_damaged(self):
         _, _, _, modules = self.fake_engine()
         with patch.dict(sys.modules, modules):
-            with self.assertRaisesRegex(RuntimeError, "accelerator"):
-                bridge.Engine({"device": "cpu", "backend": None}).generate({}, Mock(), lambda: False)
+            with self.assertRaises(RuntimeError) as raised:
+                bridge.Engine({"device": "metal", "backend": None}).generate({}, Mock(), lambda: False)
+        self.assertEqual(bridge.failure_reason(raised.exception, None), "engine_damaged")
 
 
 class ProbeTests(unittest.TestCase):
-    def probe(self, torch, smi_gib):
+    def probe(self, platform, smi_gib, available=True):
         adapter = Mock()
-        gguf = Mock(available=Mock(return_value=True),
+        gguf = Mock(available=Mock(return_value=available),
                     nvidia_total_vram_gib=Mock(return_value=smi_gib))
         package = types.ModuleType("yue2_groove")
         package.adapter, package.gguf_engine = adapter, gguf
+        # None in sys.modules is what an engine built without these looks like to import.
         modules = {"yue2_groove": package, "yue2_groove.adapter": adapter,
-                   "yue2_groove.gguf_engine": gguf, "torch": torch}
+                   "yue2_groove.gguf_engine": gguf, "torch": None, "transformers": None}
         versions = {"yue2-groove": bridge.GROOVE_VERSION, "yue2-infer": bridge.YUE_VERSION}
-        with patch.dict(sys.modules, modules), \
-                patch.dict(os.environ, {"AULO_ENGINE": "gguf"}), \
+        with patch.dict(sys.modules, modules), patch.object(bridge.sys, "platform", platform), \
                 patch("importlib.metadata.version", side_effect=versions.__getitem__):
             return bridge.inspect_runtime()
 
-    def test_the_windows_engine_starts_without_pytorch(self):
-        # None in sys.modules is what an engine built without PyTorch looks like to import.
-        runtime = self.probe(None, 8.0)
-        self.assertEqual((runtime["backend"], runtime["device"], runtime["torchVersion"]),
-                         ("gguf", "cuda", None))
-        self.assertIsNone(runtime["reason"])
-        self.assertEqual(self.probe(None, None)["device"], "cpu")
+    def test_the_engine_starts_without_pytorch_on_both_platforms(self):
+        self.assertEqual(self.probe("darwin", None),
+                         {"engineVersion": bridge.GROOVE_VERSION, "yueVersion": bridge.YUE_VERSION,
+                          "device": "metal", "backend": "gguf"})
+        windows = self.probe("win32", 8.0)
+        self.assertEqual((windows["device"], windows["backend"]), ("cuda", "gguf"))
+        self.assertEqual(self.probe("win32", None)["device"], "cpu")
 
-    def test_with_pytorch_the_probe_still_reports_its_version(self):
-        torch = types.SimpleNamespace(
-            __version__="2.14.1", cuda=Mock(is_available=Mock(return_value=False)),
-            backends=types.SimpleNamespace(mps=Mock(is_available=Mock(return_value=True))))
-        runtime = self.probe(torch, None)
-        self.assertEqual((runtime["device"], runtime["torchVersion"]), ("mps", "2.14.1"))
-
+    def test_missing_yue2cpp_leaves_no_backend(self):
+        self.assertIsNone(self.probe("darwin", None, available=False)["backend"])
 
 class ServeTests(unittest.TestCase):
     def test_serve_reports_each_song_and_keeps_going_after_a_failure(self):
@@ -529,7 +468,7 @@ class ServeTests(unittest.TestCase):
         commands.queue.put(("invalid", None))
         commands.queue.put(("shutdown", None))
         with patch.object(bridge, "Engine", return_value=engine):
-            bridge.serve({"backend": "torch"}, commands,
+            bridge.serve({"backend": "gguf"}, commands,
                          lambda event, **fields: events.append((event, fields.get("workId"))))
         self.assertEqual([e for e, _ in events], ["ready", "failed", "completed", "failed"])
         self.assertEqual(events[2][1], WORK_ID)
@@ -543,7 +482,7 @@ class ServeTests(unittest.TestCase):
         commands.queue.put(("lyrics", {"workId": WORK_ID}))
         commands.queue.put(("shutdown", None))
         with patch.object(bridge, "Engine", return_value=engine):
-            bridge.serve({"backend": "torch"}, commands,
+            bridge.serve({"backend": "gguf"}, commands,
                          lambda event, **fields: events.append((event, fields)))
         engine.generate.assert_not_called()
         self.assertEqual(events[1], ("completed", {"workId": WORK_ID, "lyrics": {
@@ -629,7 +568,7 @@ class FailureReasonTests(unittest.TestCase):
         commands.queue.put(("shutdown", None))
         with patch.object(bridge, "Engine", return_value=engine), \
                 patch.object(bridge.traceback, "print_exc"):
-            bridge.serve({"backend": "torch"}, commands,
+            bridge.serve({"backend": "gguf"}, commands,
                          lambda event, **fields: events.append((event, fields)))
         self.assertEqual(events[1][0], "failed")
         self.assertEqual(events[1][1]["reason"], "out_of_memory")

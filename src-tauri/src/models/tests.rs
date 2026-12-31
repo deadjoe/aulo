@@ -63,21 +63,25 @@ fn digests_are_written_as_the_manifests_write_them() {
 }
 
 #[test]
-fn bundled_manifest_is_pinned_and_contains_both_weights() {
-    let m = manifest_for(crate::plan::Engine::Torch).unwrap();
-    assert_eq!(m.files.len(), 17);
-    assert_eq!(m.total(), 7_794_565_436);
+fn bundled_manifest_is_pinned_and_holds_only_the_gguf_weights() {
+    let m = bundled_manifest().unwrap();
+    assert_eq!(m.files.len(), 13);
+    assert_eq!(m.total(), 4_343_339_457);
     for file in &m.files {
         assert!(!file.url.contains("/main/"));
     }
-    assert!(m
+    let weights: Vec<&str> = m
         .files
         .iter()
-        .any(|f| f.path == "YuE2-3B/model.safetensors"));
-    assert!(m
-        .files
-        .iter()
-        .any(|f| f.path == "YuE2-Vae/model.safetensors"));
+        .filter(|f| f.path.ends_with(".safetensors") || f.path.ends_with(".gguf"))
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(
+        weights,
+        ["gguf/YuE2-3B-Q8_0.gguf", "gguf/YuE2-Vae-F32.gguf"]
+    );
+    // The GGUF engine still reads the tokenizer from the checkpoint folder.
+    assert!(m.files.iter().any(|f| f.path == "YuE2-3B/qwen.tiktoken"));
 }
 #[test]
 fn manifest_rejects_traversal_duplicate_paths_and_untrusted_hosts() {
@@ -238,7 +242,7 @@ fn managed_download_rejects_symlinks_before_writing() {
 #[test]
 #[ignore = "Explicit network smoke test: downloads one pinned 959-byte configuration file, never weights"]
 fn live_pinned_configuration_download() {
-    let mut m = manifest_for(crate::plan::Engine::Torch).unwrap();
+    let mut m = bundled_manifest().unwrap();
     m.files.retain(|f| f.path == "YuE2-3B/config.json");
     assert_eq!(m.total(), 959);
     let temp = tempfile::tempdir().unwrap();
@@ -394,33 +398,6 @@ fn a_removal_that_stops_halfway_never_leaves_the_models_ready() {
     remove_model_files(base.path()).unwrap();
     let state = restore_status(base.path(), &m);
     assert_eq!(state.phase, "not_started");
-}
-
-#[test]
-fn each_engine_downloads_only_its_own_weights() {
-    use crate::plan::Engine;
-    let torch = manifest_for(Engine::Torch).unwrap();
-    let gguf = manifest_for(Engine::Gguf).unwrap();
-    assert_ne!(torch.id, gguf.id);
-    let weights = |m: &Manifest| -> Vec<String> {
-        m.files
-            .iter()
-            .filter(|f| f.path.ends_with(".safetensors") || f.path.ends_with(".gguf"))
-            .map(|f| f.path.clone())
-            .collect()
-    };
-    assert_eq!(
-        weights(&torch),
-        ["YuE2-3B/model.safetensors", "YuE2-Vae/model.safetensors"]
-    );
-    assert_eq!(
-        weights(&gguf),
-        ["gguf/YuE2-3B-Q8_0.gguf", "gguf/YuE2-Vae-F32.gguf"]
-    );
-    // The GGUF engine still reads the tokenizer from the checkpoint folder.
-    assert!(gguf.files.iter().any(|f| f.path == "YuE2-3B/qwen.tiktoken"));
-    assert!(torch.total() > 7_700_000_000);
-    assert!(gguf.total() < 4_400_000_000);
 }
 
 #[test]

@@ -34,7 +34,7 @@ import {
   type StorageUsage,
 } from "../lib/settings";
 import { appVersion, deleteSongs, type Song } from "../lib/songs";
-import { LYRICS_STYLES, videoLyricsAvailable } from "../lib/covers/lyrics";
+import { LYRICS_STYLES } from "../lib/covers/lyrics";
 
 type Section = "creating" | "storage" | "models" | "assistant" | "about";
 
@@ -175,19 +175,6 @@ function CreatingSection({
   );
   const [memory, refresh] = usePolling(load, 3000);
   const [freeing, setFreeing] = useState(false);
-  // Only the PyTorch engine can line up lyrics for now; null until known.
-  const [lyricsHere, setLyricsHere] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!desktop) return;
-    let active = true;
-    videoLyricsAvailable().then(
-      (yes) => active && setLyricsHere(yes),
-      () => active && setLyricsHere(false),
-    );
-    return () => {
-      active = false;
-    };
-  }, [desktop]);
   const lyricsStyle = LYRICS_STYLES.find((s) => s.id === settings.lyricsStyle);
   return (
     <>
@@ -223,29 +210,20 @@ function CreatingSection({
       </Row>
       <Row
         title="Lyrics in videos"
-        detail={
-          lyricsHere === false
-            ? "Not available on this computer yet."
-            : "Shows the lyrics in song videos, in time with the singing. Aulo prepares lyrics for new songs in the background. Older songs may need a moment on first export."
-        }
+        detail="Shows the lyrics in song videos, in time with the singing. Aulo prepares lyrics for new songs in the background. Older songs may need a moment on first export."
       >
         <button
           type="button"
           role="switch"
-          aria-checked={settings.videoLyrics && lyricsHere !== false}
+          aria-checked={settings.videoLyrics}
           aria-label="Lyrics in videos"
-          disabled={lyricsHere === false}
-          className={
-            settings.videoLyrics && lyricsHere !== false
-              ? "switch on"
-              : "switch"
-          }
+          className={settings.videoLyrics ? "switch on" : "switch"}
           onClick={() =>
             onChange({ ...settings, videoLyrics: !settings.videoLyrics })
           }
         />
       </Row>
-      {settings.videoLyrics && lyricsHere !== false && (
+      {settings.videoLyrics && (
         <Row title="Lyrics look" detail={lyricsStyle?.note}>
           <Choice
             label="Lyrics look"
@@ -572,7 +550,7 @@ const CREDITS: [string, string][] = [
     "The music model, by the Multimodal Art Projection team. Code Apache 2.0; model weights CC BY-NC 4.0 with a permission for individual creators.",
   ],
   ["YUE2 // GROOVE", "The music engine Aulo runs. Apache 2.0."],
-  ["PyTorch", "Machine learning library. BSD license."],
+  ["yue2.cpp, ggml", "Run the music model on your graphics chip. MIT license."],
   ["LAME", "MP3 encoding, as a library you can replace. LGPL."],
   ["Tauri", "The desktop app framework. MIT / Apache 2.0."],
   ["Bricolage Grotesque, Figtree", "Typefaces. SIL Open Font License."],
