@@ -1,0 +1,6 @@
+# Advisories the engine audit (scripts/audit_engine.py) accepts, one per line:
+#   <advisory id> <package>==<version> <reason>
+# Each entry covers only that exact version. The audit fails when an entry no
+# longer matches a lock (the package moved on), so remove it with the upgrade.
+# Add one only for code the engine never runs, and say why.
+GHSA-p9cj-vqc4-6qf6 transformers==5.24.1 Only the `transformers serve` HTTP server; the engine ships no transformers command and nothing starts it. Fixed in 5.25, which needs huggingface-hub 2.4+ and so a GROOVE release (Gradio 6.17.3 allows hub < 2).

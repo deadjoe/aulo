@@ -40,9 +40,7 @@ jobs:
         with:
           version: "0.13.13"
           enable-cache: false
+      # Accepts only scripts/engine-locks/audit-ignore.txt, each entry tied to one
+      # exact package version, and fails once an entry no longer matches a lock.
       - name: Audit the engine locks
-        run: |
-          for lock in scripts/engine-locks/*.txt; do
-            echo "== $lock"
-            uvx pip-audit==2.10.1 -r "$lock" --no-deps --disable-pip --progress-spinner off
-          done
+        run: python3 scripts/audit_engine.py

@@ -40,7 +40,7 @@ npm run desktop
 
 This starts the native desktop app with hardware inspection, model preparation, and a folder picker. Downloads start only after an explicit action and model-license acknowledgement. Do not run the standalone Vite server simultaneously: both commands use port 1420.
 
-Dependencies and supply chain: GitHub Actions are pinned by commit, the engine's Python packages install from hash-checked locks (`scripts/lock_engine.py`), and `.github/workflows/security.yml` audits the Rust, npm and engine dependencies on every change and weekly, with no accepted advisories. Dependabot (`.github/dependabot.yml`) proposes grouped updates.
+Dependencies and supply chain: GitHub Actions are pinned by commit, the engine's Python packages install from hash-checked locks (`scripts/lock_engine.py`), and `.github/workflows/security.yml` audits the Rust, npm and engine dependencies on every change and weekly. The only accepted advisories are listed, with the reason and the exact version each covers, in `scripts/engine-locks/audit-ignore.txt`; an entry fails the audit once its version leaves the lock. Dependabot (`.github/dependabot.yml`) proposes grouped updates.
 
 ```sh
 npm run check
