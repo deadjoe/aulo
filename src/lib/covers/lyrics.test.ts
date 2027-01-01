@@ -3,6 +3,7 @@ import {
   cueAt,
   drawLyrics,
   LYRICS_STYLES,
+  lyricsFloor,
   wrap,
   type LyricLine,
 } from "./lyrics";
@@ -15,15 +16,15 @@ const lines: LyricLine[] = [
 
 /** A canvas context that records what is written, at what opacity. */
 function recorder() {
-  const written: { text: string; alpha: number }[] = [];
+  const written: { text: string; alpha: number; y: number }[] = [];
   const state = { globalAlpha: 1 };
   const context = new Proxy(state as Record<string | symbol, unknown>, {
     get: (target, key) => {
       if (key === "measureText")
         return (text: string) => ({ width: text.length * 10 });
       if (key === "fillText")
-        return (text: string) =>
-          written.push({ text, alpha: target.globalAlpha as number });
+        return (text: string, _x: number, y: number) =>
+          written.push({ text, alpha: target.globalAlpha as number, y });
       if (key === "createLinearGradient") return () => ({ addColorStop() {} });
       if (key in target) return target[key];
       return () => undefined;
@@ -78,5 +79,32 @@ describe("lyrics in videos", () => {
     const texts = roll.written.map((w) => w.text);
     expect(texts).toEqual(["first line", "second line", "after the solo"]);
     expect(roll.written[1].alpha).toBeGreaterThan(roll.written[2].alpha);
+  });
+
+  it("sits in the lower part of the picture and stays clear of the title", () => {
+    const shapes = [
+      [1080, 1920],
+      [1080, 1080],
+      [1920, 1080],
+    ];
+    const long = "word ".repeat(80).trim();
+    const crowded: LyricLine[] = [
+      { text: long, start: 2, end: 4 },
+      { text: long, start: 4, end: 6 },
+    ];
+    for (const [width, height] of shapes) {
+      for (const style of ["focus", "sweep", "roll"] as const) {
+        // A short line is below the middle, lower on a tall video.
+        const short = recorder();
+        drawLyrics(short.context, width, height, lines, 3, style, true);
+        const sung = short.written.find((w) => w.text === "first line")!;
+        expect(sung.y / height).toBeGreaterThan(height > width ? 0.72 : 0.62);
+        // A long line with a long next line is lifted, never drawn over the title.
+        const full = recorder();
+        drawLyrics(full.context, width, height, crowded, 3.9, style, true);
+        const lowest = Math.max(...full.written.map((w) => w.y));
+        expect(lowest).toBeLessThanOrEqual(lyricsFloor(width, height, true));
+      }
+    }
   });
 });

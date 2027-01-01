@@ -126,6 +126,27 @@ export function wrap(
   return rows;
 }
 
+/**
+ * Where the sung line sits: in the lower part of the picture, where a lyrics page or a
+ * subtitle would be, and still clear of the title and "Made with Aulo" at the bottom.
+ * A tall video has more room below the middle than a square or wide one.
+ */
+export function lyricsCentre(width: number, height: number): number {
+  return height * (height > width * 1.2 ? 0.75 : 0.66);
+}
+
+/**
+ * The lowest the lyrics may reach: above a title of up to two lines (see drawTitle in
+ * render.ts, last line at 91% of the height), or above "Made with Aulo" when untitled.
+ */
+export function lyricsFloor(
+  width: number,
+  height: number,
+  titled: boolean,
+): number {
+  return height * 0.91 - Math.min(width, height) * (titled ? 0.13 : 0.06);
+}
+
 /** A soft dark wash over the lower part of the picture, so white lyrics stay readable. */
 export function drawLyricsScrim(
   context: CanvasRenderingContext2D,
@@ -174,9 +195,25 @@ export function drawLyrics(
     context.font = `650 ${size}px ${UI_FONT}`;
     const rows = wrap(context, line.text, room).slice(0, 3);
     const lead = size * 1.22;
-    const base = height * (wide ? 0.6 : 0.62);
+    const small = Math.round(size * 0.62);
+    context.font = `500 ${small}px ${UI_FONT}`;
+    const coming = following
+      ? wrap(context, following.text, room).slice(0, 2)
+      : [];
+    context.font = `650 ${size}px ${UI_FONT}`;
+    // Centred on lyricsCentre, lifted only as far as a long line needs to stay clear
+    // of the title. The next line counts even before it fades in, so nothing jumps.
+    const reach =
+      (rows.length - 1) * lead +
+      (coming.length
+        ? size * 1.15 + (coming.length - 1) * small * 1.25 + small * 0.6
+        : size * 0.6);
+    const rest = Math.min(
+      lyricsCentre(width, height) - ((rows.length - 1) * lead) / 2,
+      lyricsFloor(width, height, titled) - reach,
+    );
     const rise = (1 - cue.arrival) * size * 0.5;
-    const top = base - ((rows.length - 1) * lead) / 2 + rise;
+    const top = rest + rise;
     shadow(context, size);
     if (style === "focus") {
       context.globalAlpha = cue.alpha;
@@ -206,24 +243,24 @@ export function drawLyrics(
         context.restore();
       });
     }
-    if (following && cue.next > 0) {
-      const small = Math.round(size * 0.62);
+    if (coming.length && cue.next > 0) {
       context.font = `500 ${small}px ${UI_FONT}`;
       context.globalAlpha = 0.5 * cue.next;
-      wrap(context, following.text, room)
-        .slice(0, 2)
-        .forEach((row, k) =>
-          context.fillText(
-            row,
-            middle,
-            top + (rows.length - 1) * lead + size * 1.15 + k * small * 1.25,
-          ),
-        );
+      coming.forEach((row, k) =>
+        context.fillText(
+          row,
+          middle,
+          top + (rows.length - 1) * lead + size * 1.15 + k * small * 1.25,
+        ),
+      );
     }
   } else if (style === "roll") {
     const size = Math.round(short * (wide ? 0.042 : 0.046));
     const step = size * 1.9;
-    const base = height * (wide ? 0.6 : 0.62);
+    const base = Math.min(
+      lyricsCentre(width, height),
+      lyricsFloor(width, height, titled) - step - size * 0.6,
+    );
     const ease = 1 - Math.pow(1 - cue.arrival, 3);
     const left = wide ? width * 0.17 : width * 0.08;
     context.textAlign = "left";
