@@ -24,7 +24,12 @@ const SECURITY = {
 const respond = (body, type, status = 200, extra = {}) =>
   new Response(body, {
     status,
-    headers: { ...SECURITY, "content-type": type, "cache-control": "no-store", ...extra },
+    headers: {
+      ...SECURITY,
+      "content-type": type,
+      "cache-control": "no-store",
+      ...extra,
+    },
   });
 
 /** The UTC day *days* − 1 days before *now*: a period of *days* days ending today. */
@@ -60,12 +65,18 @@ export async function handle(request, env, fetcher = fetch) {
   }
   const url = new URL(request.url);
   if (url.pathname === "/") return respond(PAGE, "text/html; charset=utf-8");
-  if (url.pathname === "/app.js") return respond(APP, "text/javascript; charset=utf-8");
+  if (url.pathname === "/app.js")
+    return respond(APP, "text/javascript; charset=utf-8");
   if (url.pathname === "/api/counts") {
     const days = Number(url.searchParams.get("days"));
-    if (!PERIODS.includes(days)) return respond('{"error":"period"}', "application/json", 400);
-    if (!env.STATS) return respond('{"error":"no database"}', "application/json", 503);
-    return respond(JSON.stringify(await counts(env.STATS, days)), "application/json");
+    if (!PERIODS.includes(days))
+      return respond('{"error":"period"}', "application/json", 400);
+    if (!env.STATS)
+      return respond('{"error":"no database"}', "application/json", 503);
+    return respond(
+      JSON.stringify(await counts(env.STATS, days)),
+      "application/json",
+    );
   }
   return respond("Not found", "text/plain", 404);
 }

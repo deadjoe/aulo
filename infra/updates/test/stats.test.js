@@ -9,7 +9,10 @@ function d1() {
   return {
     counts,
     prepare(sql) {
-      assert.match(sql, /ON CONFLICT \(day, name\) DO UPDATE SET n = n \+ excluded\.n/);
+      assert.match(
+        sql,
+        /ON CONFLICT \(day, name\) DO UPDATE SET n = n \+ excluded\.n/,
+      );
       return {
         bind: (day, name, n) => ({ day, name, n }),
       };
@@ -23,14 +26,22 @@ function d1() {
   };
 }
 
-const kv = { async get() { return null; } };
+const kv = {
+  async get() {
+    return null;
+  },
+};
 
 /** Run a request with a context that collects the background work. */
 async function run(request, db) {
   const waits = [];
-  const response = await handle(request, { RELEASES: kv, STATS: db }, {
-    waitUntil: (p) => waits.push(p),
-  });
+  const response = await handle(
+    request,
+    { RELEASES: kv, STATS: db },
+    {
+      waitUntil: (p) => waits.push(p),
+    },
+  );
   await Promise.all(waits);
   return response;
 }
@@ -102,7 +113,9 @@ test("checks by anything else than Aulo's updater, or for nothing real, aren't c
     ["/v1/check/darwin/aarch64/latest", "tauri-plugin-updater/2.14.1"],
   ]) {
     await run(
-      new Request(`https://updates.aulo.studio${path}`, { headers: { "user-agent": agent } }),
+      new Request(`https://updates.aulo.studio${path}`, {
+        headers: { "user-agent": agent },
+      }),
       db,
     );
   }
@@ -115,7 +128,10 @@ test("a daily report adds its counts, with nothing that names a computer", async
   const response = await run(
     new Request("https://updates.aulo.studio/v1/report", {
       method: "POST",
-      headers: { "content-type": "application/json", "content-length": String(body.length) },
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(body.length),
+      },
       body,
     }),
     db,
@@ -150,7 +166,8 @@ test("reports that are too large, not JSON or not a report are refused", async (
   assert.equal((await post("{", "1")).status, 400);
   assert.equal((await post(JSON.stringify({ schema: 2 }))).status, 400);
   assert.equal(
-    (await run(new Request("https://updates.aulo.studio/v1/report"), db)).status,
+    (await run(new Request("https://updates.aulo.studio/v1/report"), db))
+      .status,
     405,
   );
   assert.equal(db.counts.size, 0);
@@ -165,9 +182,12 @@ test("odd values become 'other' and counts are capped, so a report can't write n
     {
       ...REPORT,
       version: "0.9.9|check",
-      songs: { completed: 1e9, failures: Object.fromEntries(
-        Array.from({ length: 50 }, (_, i) => [`r${i}`, 1]),
-      ) },
+      songs: {
+        completed: 1e9,
+        failures: Object.fromEntries(
+          Array.from({ length: 50 }, (_, i) => [`r${i}`, 1]),
+        ),
+      },
       counts: { video: -3, "evil|x": 5 },
     },
     "US",
@@ -175,7 +195,10 @@ test("odd values become 'other' and counts are capped, so a report can't write n
   const map = Object.fromEntries(counts);
   assert.equal(map["report.version|other"], 1);
   assert.equal(map["songs.completed"], 500);
-  assert.equal(counts.filter(([n]) => n.startsWith("songs.failure|")).length, 20);
+  assert.equal(
+    counts.filter(([n]) => n.startsWith("songs.failure|")).length,
+    20,
+  );
   assert.ok(!counts.some(([n]) => n.startsWith("count.")));
 });
 

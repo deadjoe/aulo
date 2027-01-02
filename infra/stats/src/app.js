@@ -141,7 +141,10 @@ function main() {
       tip.appendChild(row);
     });
     tip.style.display = "block";
-    var x = Math.min(event.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+    var x = Math.min(
+      event.clientX + 14,
+      window.innerWidth - tip.offsetWidth - 8,
+    );
     var y = Math.max(8, event.clientY - tip.offsetHeight - 12);
     tip.style.left = x + "px";
     tip.style.top = y + "px";
@@ -155,7 +158,8 @@ function main() {
     var out = [];
     var t = Date.parse(data.from + "T00:00:00Z");
     var end = Date.parse(data.today + "T00:00:00Z");
-    for (; t <= end; t += 86400000) out.push(new Date(t).toISOString().slice(0, 10));
+    for (; t <= end; t += 86400000)
+      out.push(new Date(t).toISOString().slice(0, 10));
     return out;
   }
 
@@ -166,7 +170,8 @@ function main() {
       var day = r[0];
       var name = r[1];
       var n = r[2];
-      (byDay[day] = byDay[day] || {})[name] = ((byDay[day] || {})[name] || 0) + n;
+      (byDay[day] = byDay[day] || {})[name] =
+        ((byDay[day] || {})[name] || 0) + n;
       total[name] = (total[name] || 0) + n;
     });
     return { byDay: byDay, total: total };
@@ -176,7 +181,8 @@ function main() {
   function split(total, prefix) {
     var out = [];
     Object.keys(total).forEach(function (name) {
-      if (name.indexOf(prefix + "|") === 0) out.push([name.slice(prefix.length + 1), total[name]]);
+      if (name.indexOf(prefix + "|") === 0)
+        out.push([name.slice(prefix.length + 1), total[name]]);
     });
     return out.sort(function (a, b) {
       return b[1] - a[1];
@@ -187,13 +193,18 @@ function main() {
     if (v <= 4) return 4;
     var p = Math.pow(10, Math.floor(Math.log10(v)));
     var steps = [1, 2, 2.5, 5, 10];
-    for (var i = 0; i < steps.length; i++) if (steps[i] * p >= v) return steps[i] * p;
+    for (var i = 0; i < steps.length; i++)
+      if (steps[i] * p >= v) return steps[i] * p;
     return 10 * p;
   }
 
   function shortDay(day) {
     var d = new Date(day + "T00:00:00Z");
-    return d.toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" });
+    return d.toLocaleDateString("en", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
   }
 
   function card(title, help, body, wide) {
@@ -215,7 +226,8 @@ function main() {
         }, 0),
       ]);
     }
-    if (!list.length) return el("p", { class: "empty", text: "Nothing counted yet." });
+    if (!list.length)
+      return el("p", { class: "empty", text: "Nothing counted yet." });
     var whole = entries.reduce(function (s, e) {
       return s + e[1];
     }, 0);
@@ -226,7 +238,12 @@ function main() {
       "div",
       { class: "bars" },
       list.map(function (e) {
-        var name = e[0] === "Other" ? "Other" : nameOf ? nameOf(e[0]) : label(group, e[0]);
+        var name =
+          e[0] === "Other"
+            ? "Other"
+            : nameOf
+              ? nameOf(e[0])
+              : label(group, e[0]);
         var fill = el("div", { class: "fill" });
         fill.style.width = Math.max(1, (e[1] / top) * 100) + "%";
         var num = el("div", { class: "num", text: nf.format(e[1]) });
@@ -256,17 +273,25 @@ function main() {
   }
 
   function dataTable(days, series) {
-    var head = el("tr", null, [el("th", { text: "Day" })].concat(
-      series.map(function (s) {
-        return el("th", { class: "n", text: s.name });
-      }),
-    ));
-    var rows = days.map(function (day, i) {
-      return el("tr", null, [el("td", { text: day })].concat(
+    var head = el(
+      "tr",
+      null,
+      [el("th", { text: "Day" })].concat(
         series.map(function (s) {
-          return el("td", { class: "n", text: nf.format(s.values[i]) });
+          return el("th", { class: "n", text: s.name });
         }),
-      ));
+      ),
+    );
+    var rows = days.map(function (day, i) {
+      return el(
+        "tr",
+        null,
+        [el("td", { text: day })].concat(
+          series.map(function (s) {
+            return el("td", { class: "n", text: nf.format(s.values[i]) });
+          }),
+        ),
+      );
     });
     return el("details", { class: "data" }, [
       el("summary", { text: "Show as a table" }),
@@ -285,10 +310,16 @@ function main() {
     var ih = H - PAD.t - PAD.b;
     for (var k = 0; k <= 4; k++) {
       var y = PAD.t + ih - (ih * k) / 4;
-      g.appendChild(svg("line", {
-        x1: PAD.l, x2: PAD.l + iw, y1: y, y2: y,
-        stroke: k === 0 ? "var(--axis)" : "var(--line)", "stroke-width": 1,
-      }));
+      g.appendChild(
+        svg("line", {
+          x1: PAD.l,
+          x2: PAD.l + iw,
+          y1: y,
+          y2: y,
+          stroke: k === 0 ? "var(--axis)" : "var(--line)",
+          "stroke-width": 1,
+        }),
+      );
       var t = svg("text", { x: PAD.l - 8, y: y + 4, "text-anchor": "end" });
       t.textContent = nf.format((max * k) / 4);
       g.appendChild(t);
@@ -296,7 +327,8 @@ function main() {
     var every = Math.ceil(days.length / 7);
     days.forEach(function (day, i) {
       if (i % every && i !== days.length - 1) return;
-      var x = PAD.l + (days.length === 1 ? iw / 2 : (iw * i) / (days.length - 1));
+      var x =
+        PAD.l + (days.length === 1 ? iw / 2 : (iw * i) / (days.length - 1));
       var t = svg("text", { x: x, y: H - 6, "text-anchor": "middle" });
       t.textContent = shortDay(day);
       g.appendChild(t);
@@ -305,25 +337,40 @@ function main() {
   }
 
   function lineChart(days, series) {
-    var max = niceMax(Math.max.apply(null, series.map(function (s) {
-      return Math.max.apply(null, s.values.concat([0]));
-    })));
+    var max = niceMax(
+      Math.max.apply(
+        null,
+        series.map(function (s) {
+          return Math.max.apply(null, s.values.concat([0]));
+        }),
+      ),
+    );
     var f = frame(days, max);
     var xs = function (i) {
-      return PAD.l + (days.length === 1 ? f.iw / 2 : (f.iw * i) / (days.length - 1));
+      return (
+        PAD.l + (days.length === 1 ? f.iw / 2 : (f.iw * i) / (days.length - 1))
+      );
     };
     var ys = function (v) {
       return PAD.t + f.ih - (f.ih * v) / max;
     };
     var ends = [];
     series.forEach(function (s, si) {
-      var d = s.values.map(function (v, i) {
-        return (i ? "L" : "M") + xs(i).toFixed(1) + " " + ys(v).toFixed(1);
-      }).join(" ");
-      f.g.appendChild(svg("path", {
-        d: d, fill: "none", stroke: SERIES[si], "stroke-width": 2,
-        "stroke-linejoin": "round", "stroke-linecap": "round",
-      }));
+      var d = s.values
+        .map(function (v, i) {
+          return (i ? "L" : "M") + xs(i).toFixed(1) + " " + ys(v).toFixed(1);
+        })
+        .join(" ");
+      f.g.appendChild(
+        svg("path", {
+          d: d,
+          fill: "none",
+          stroke: SERIES[si],
+          "stroke-width": 2,
+          "stroke-linejoin": "round",
+          "stroke-linecap": "round",
+        }),
+      );
       ends.push({ y: ys(s.values[s.values.length - 1]), name: s.name, si: si });
     });
     // Names at the line ends, kept apart.
@@ -340,18 +387,30 @@ function main() {
       f.g.appendChild(t);
     });
     var cross = svg("line", {
-      y1: PAD.t, y2: PAD.t + f.ih, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden",
+      y1: PAD.t,
+      y2: PAD.t + f.ih,
+      stroke: "var(--axis)",
+      "stroke-width": 1,
+      visibility: "hidden",
     });
     f.g.appendChild(cross);
     var dots = series.map(function (s, si) {
       var c = svg("circle", {
-        r: 4, fill: SERIES[si], stroke: "var(--card)", "stroke-width": 2, visibility: "hidden",
+        r: 4,
+        fill: SERIES[si],
+        stroke: "var(--card)",
+        "stroke-width": 2,
+        visibility: "hidden",
       });
       f.g.appendChild(c);
       return c;
     });
     var hit = svg("rect", {
-      x: PAD.l, y: PAD.t, width: f.iw, height: f.ih, fill: "transparent",
+      x: PAD.l,
+      y: PAD.t,
+      width: f.iw,
+      height: f.ih,
+      fill: "transparent",
     });
     hit.addEventListener("mousemove", function (event) {
       var box = f.g.getBoundingClientRect();
@@ -366,9 +425,16 @@ function main() {
         c.setAttribute("cy", ys(series[si].values[i]));
         c.setAttribute("visibility", "visible");
       });
-      showTip(event, shortDay(days[i]), series.map(function (s, si) {
-        return { color: SERIES[si], text: s.name + ": " + nf.format(s.values[i]) };
-      }));
+      showTip(
+        event,
+        shortDay(days[i]),
+        series.map(function (s, si) {
+          return {
+            color: SERIES[si],
+            text: s.name + ": " + nf.format(s.values[i]),
+          };
+        }),
+      );
     });
     hit.addEventListener("mouseleave", function () {
       cross.setAttribute("visibility", "hidden");
@@ -378,9 +444,15 @@ function main() {
       hideTip();
     });
     f.g.appendChild(hit);
-    return el("div", null, [legend(series.map(function (s) {
-      return s.name;
-    })), f.g, dataTable(days, series)]);
+    return el("div", null, [
+      legend(
+        series.map(function (s) {
+          return s.name;
+        }),
+      ),
+      f.g,
+      dataTable(days, series),
+    ]);
   }
 
   function stackedBars(days, series) {
@@ -401,24 +473,49 @@ function main() {
         if (!v) return;
         var h = (f.ih * v) / max;
         // A 2px gap between segments, in the card's color.
-        f.g.appendChild(svg("rect", {
-          x: x, y: base - h, width: bw, height: Math.max(1, h - (si ? 2 : 0)),
-          rx: Math.min(4, bw / 2), fill: SERIES[si],
-        }));
+        f.g.appendChild(
+          svg("rect", {
+            x: x,
+            y: base - h,
+            width: bw,
+            height: Math.max(1, h - (si ? 2 : 0)),
+            rx: Math.min(4, bw / 2),
+            fill: SERIES[si],
+          }),
+        );
         base -= h;
       });
-      var hit = svg("rect", { x: PAD.l + slot * i, y: PAD.t, width: slot, height: f.ih, fill: "transparent" });
+      var hit = svg("rect", {
+        x: PAD.l + slot * i,
+        y: PAD.t,
+        width: slot,
+        height: f.ih,
+        fill: "transparent",
+      });
       hit.addEventListener("mousemove", function (event) {
-        showTip(event, shortDay(day), series.map(function (s, si) {
-          return { color: SERIES[si], text: s.name + ": " + nf.format(s.values[i]) };
-        }));
+        showTip(
+          event,
+          shortDay(day),
+          series.map(function (s, si) {
+            return {
+              color: SERIES[si],
+              text: s.name + ": " + nf.format(s.values[i]),
+            };
+          }),
+        );
       });
       hit.addEventListener("mouseleave", hideTip);
       f.g.appendChild(hit);
     });
-    return el("div", null, [legend(series.map(function (s) {
-      return s.name;
-    })), f.g, dataTable(days, series)]);
+    return el("div", null, [
+      legend(
+        series.map(function (s) {
+          return s.name;
+        }),
+      ),
+      f.g,
+      dataTable(days, series),
+    ]);
   }
 
   function tile(name, value, note) {
@@ -434,7 +531,9 @@ function main() {
     function add(prefix, field) {
       split(total, prefix).forEach(function (e) {
         var key = e[0];
-        (rows[key] = rows[key] || { finished: 0, failed: 0, pace: {} })[field] += e[1];
+        (rows[key] = rows[key] || { finished: 0, failed: 0, pace: {} })[
+          field
+        ] += e[1];
       });
     }
     add("songs.completed_by", "finished");
@@ -446,9 +545,12 @@ function main() {
       row.pace[parts[2]] = (row.pace[parts[2]] || 0) + e[1];
     });
     var keys = Object.keys(rows).sort(function (a, b) {
-      return rows[b].finished + rows[b].failed - (rows[a].finished + rows[a].failed);
+      return (
+        rows[b].finished + rows[b].failed - (rows[a].finished + rows[a].failed)
+      );
     });
-    if (!keys.length) return el("p", { class: "empty", text: "No songs counted yet." });
+    if (!keys.length)
+      return el("p", { class: "empty", text: "No songs counted yet." });
     var body = keys.slice(0, 15).map(function (key) {
       var r = rows[key];
       var parts = key.split("|");
@@ -461,7 +563,12 @@ function main() {
       if (rate >= 0.2 && r.failed >= 3) rateText.className = "warn";
       rateCell.appendChild(rateText);
       return el("tr", null, [
-        el("td", { text: (parts[1] === "other" ? "Other " : parts[1]) + " · " + label("platform", parts[0]) }),
+        el("td", {
+          text:
+            (parts[1] === "other" ? "Other " : parts[1]) +
+            " · " +
+            label("platform", parts[0]),
+        }),
         el("td", { class: "n", text: nf.format(r.finished) }),
         el("td", { class: "n", text: nf.format(r.failed) }),
         rateCell,
@@ -469,13 +576,15 @@ function main() {
       ]);
     });
     return el("table", null, [
-      el("thead", null, [el("tr", null, [
-        el("th", { text: "Computer" }),
-        el("th", { class: "n", text: "Finished" }),
-        el("th", { class: "n", text: "Failed" }),
-        el("th", { class: "n", text: "Failure rate" }),
-        el("th", { text: "Usual making time" }),
-      ])]),
+      el("thead", null, [
+        el("tr", null, [
+          el("th", { text: "Computer" }),
+          el("th", { class: "n", text: "Finished" }),
+          el("th", { class: "n", text: "Failed" }),
+          el("th", { class: "n", text: "Failure rate" }),
+          el("th", { text: "Usual making time" }),
+        ]),
+      ]),
       el("tbody", null, body),
     ]);
   }
@@ -491,83 +600,204 @@ function main() {
     var yesterday = days.length > 1 ? days[days.length - 2] : days[0];
     var full = days.slice(0, -1);
     var avgChecks = full.length
-      ? Math.round(full.reduce(function (s, d) {
-          return s + at(d, "check");
-        }, 0) / full.length)
+      ? Math.round(
+          full.reduce(function (s, d) {
+            return s + at(d, "check");
+          }, 0) / full.length,
+        )
       : 0;
     var week = days.slice(-7).reduce(function (s, d) {
       return s + at(d, "report.week");
     }, 0);
-    var ended = (t["songs.completed"] || 0) + (t["songs.failed"] || 0) + (t["songs.interrupted"] || 0);
+    var ended =
+      (t["songs.completed"] || 0) +
+      (t["songs.failed"] || 0) +
+      (t["songs.interrupted"] || 0);
 
     main.textContent = "";
-    main.appendChild(el("div", { class: "tiles" }, [
-      tile("In use yesterday", nf.format(at(yesterday, "check")), "copies that checked for updates"),
-      tile("In use, daily average", nf.format(avgChecks), "over the full days of this period"),
-      tile("Sharing yesterday", nf.format(at(yesterday, "report")), "copies that sent usage statistics"),
-      tile("Used this week", nf.format(week), "sharing copies, last 7 days"),
-      tile("New installs", nf.format(t["report.new"] || 0), "sharing copies, this period"),
-      tile("Songs made", nf.format(t["songs.completed"] || 0),
-        ended ? pct(t["songs.completed"] || 0, ended) + " of songs that ended finished" : "this period"),
-    ]));
+    main.appendChild(
+      el("div", { class: "tiles" }, [
+        tile(
+          "In use yesterday",
+          nf.format(at(yesterday, "check")),
+          "copies that checked for updates",
+        ),
+        tile(
+          "In use, daily average",
+          nf.format(avgChecks),
+          "over the full days of this period",
+        ),
+        tile(
+          "Sharing yesterday",
+          nf.format(at(yesterday, "report")),
+          "copies that sent usage statistics",
+        ),
+        tile("Used this week", nf.format(week), "sharing copies, last 7 days"),
+        tile(
+          "New installs",
+          nf.format(t["report.new"] || 0),
+          "sharing copies, this period",
+        ),
+        tile(
+          "Songs made",
+          nf.format(t["songs.completed"] || 0),
+          ended
+            ? pct(t["songs.completed"] || 0, ended) +
+                " of songs that ended finished"
+            : "this period",
+        ),
+      ]),
+    );
 
     main.appendChild(el("h2", { text: "Over time" }));
-    main.appendChild(el("div", { class: "grid" }, [
-      card("Copies in use each day", "Update checks from every Aulo, and reports from the copies that share statistics.",
-        lineChart(days, [
-          { name: "In use", values: days.map(function (d) { return at(d, "check"); }) },
-          { name: "Sharing", values: days.map(function (d) { return at(d, "report"); }) },
-        ]), true),
-      card("Songs each day", "Songs that finished or failed, from sharing copies.",
-        stackedBars(days, [
-          { name: "Finished", values: days.map(function (d) { return at(d, "songs.completed"); }) },
-          { name: "Failed", values: days.map(function (d) { return at(d, "songs.failed"); }) },
-        ]), true),
-    ]));
+    main.appendChild(
+      el("div", { class: "grid" }, [
+        card(
+          "Copies in use each day",
+          "Update checks from every Aulo, and reports from the copies that share statistics.",
+          lineChart(days, [
+            {
+              name: "In use",
+              values: days.map(function (d) {
+                return at(d, "check");
+              }),
+            },
+            {
+              name: "Sharing",
+              values: days.map(function (d) {
+                return at(d, "report");
+              }),
+            },
+          ]),
+          true,
+        ),
+        card(
+          "Songs each day",
+          "Songs that finished or failed, from sharing copies.",
+          stackedBars(days, [
+            {
+              name: "Finished",
+              values: days.map(function (d) {
+                return at(d, "songs.completed");
+              }),
+            },
+            {
+              name: "Failed",
+              values: days.map(function (d) {
+                return at(d, "songs.failed");
+              }),
+            },
+          ]),
+          true,
+        ),
+      ]),
+    );
 
-    main.appendChild(el("h2", null, [document.createTextNode("Who uses Aulo"),
-      el("small", { text: "update checks this period" })]));
-    main.appendChild(el("div", { class: "grid" }, [
-      card("Versions", null, bars(split(t, "check.version"), null, 8, function (v) { return "Aulo " + v; })),
-      card("Countries", null, bars(split(t, "check.country"), null, 10, country)),
-      card("Mac or Windows", null, bars(split(t, "check.platform"), "platform")),
-      card("Update channel", null, bars(split(t, "check.channel"), null, 4, function (c) {
-        return c === "beta" ? "Get new versions early" : "Regular";
-      })),
-    ]));
+    main.appendChild(
+      el("h2", null, [
+        document.createTextNode("Who uses Aulo"),
+        el("small", { text: "update checks this period" }),
+      ]),
+    );
+    main.appendChild(
+      el("div", { class: "grid" }, [
+        card(
+          "Versions",
+          null,
+          bars(split(t, "check.version"), null, 8, function (v) {
+            return "Aulo " + v;
+          }),
+        ),
+        card(
+          "Countries",
+          null,
+          bars(split(t, "check.country"), null, 10, country),
+        ),
+        card(
+          "Mac or Windows",
+          null,
+          bars(split(t, "check.platform"), "platform"),
+        ),
+        card(
+          "Update channel",
+          null,
+          bars(split(t, "check.channel"), null, 4, function (c) {
+            return c === "beta" ? "Get new versions early" : "Regular";
+          }),
+        ),
+      ]),
+    );
 
-    main.appendChild(el("h2", null, [document.createTextNode("Their computers"),
-      el("small", { text: "daily reports this period" })]));
-    main.appendChild(el("div", { class: "grid" }, [
-      card("Computers", "The Mac’s chip or the PC’s graphics card.",
-        bars(split(t, "report.hardware"), null, 10, function (k) {
-          var p = k.split("|");
-          return p[1] + " · " + label("platform", p[0]);
-        })),
-      card("Memory", "A Mac’s memory; a PC’s own memory.",
-        bars(split(t, "report.memory"), null, 8, function (k) {
-          var p = k.split("|");
-          return label("platform", p[0]) + " · " + p[1] + " GB";
-        })),
-      card("Graphics card memory", "Windows PCs.", bars(split(t, "report.gpu_memory"), null, 8, function (k) {
-        return k + " GB";
-      })),
-      card("System", null, bars(split(t, "report.os"), null, 8)),
-    ]));
+    main.appendChild(
+      el("h2", null, [
+        document.createTextNode("Their computers"),
+        el("small", { text: "daily reports this period" }),
+      ]),
+    );
+    main.appendChild(
+      el("div", { class: "grid" }, [
+        card(
+          "Computers",
+          "The Mac’s chip or the PC’s graphics card.",
+          bars(split(t, "report.hardware"), null, 10, function (k) {
+            var p = k.split("|");
+            return p[1] + " · " + label("platform", p[0]);
+          }),
+        ),
+        card(
+          "Memory",
+          "A Mac’s memory; a PC’s own memory.",
+          bars(split(t, "report.memory"), null, 8, function (k) {
+            var p = k.split("|");
+            return label("platform", p[0]) + " · " + p[1] + " GB";
+          }),
+        ),
+        card(
+          "Graphics card memory",
+          "Windows PCs.",
+          bars(split(t, "report.gpu_memory"), null, 8, function (k) {
+            return k + " GB";
+          }),
+        ),
+        card("System", null, bars(split(t, "report.os"), null, 8)),
+      ]),
+    );
 
-    main.appendChild(el("h2", null, [document.createTextNode("Getting started"),
-      el("small", { text: "daily reports this period" })]));
-    main.appendChild(el("div", { class: "grid" }, [
-      card("Can this computer make songs?", "What Aulo decided about the computer.", bars(split(t, "report.plan"), "plan")),
-      card("What creating waits on", null, bars(split(t, "report.can_create"), "can_create")),
-      card("Music models", null, bars(split(t, "report.models"), "models")),
-      card("Install updates automatically", null, bars(split(t, "report.auto_update"), null, 2, function (k) {
-        return k === "on" ? "On" : "Off";
-      })),
-    ]));
+    main.appendChild(
+      el("h2", null, [
+        document.createTextNode("Getting started"),
+        el("small", { text: "daily reports this period" }),
+      ]),
+    );
+    main.appendChild(
+      el("div", { class: "grid" }, [
+        card(
+          "Can this computer make songs?",
+          "What Aulo decided about the computer.",
+          bars(split(t, "report.plan"), "plan"),
+        ),
+        card(
+          "What creating waits on",
+          null,
+          bars(split(t, "report.can_create"), "can_create"),
+        ),
+        card("Music models", null, bars(split(t, "report.models"), "models")),
+        card(
+          "Install updates automatically",
+          null,
+          bars(split(t, "report.auto_update"), null, 2, function (k) {
+            return k === "on" ? "On" : "Off";
+          }),
+        ),
+      ]),
+    );
 
-    main.appendChild(el("h2", null, [document.createTextNode("Songs"),
-      el("small", { text: "sharing copies this period" })]));
+    main.appendChild(
+      el("h2", null, [
+        document.createTextNode("Songs"),
+        el("small", { text: "sharing copies this period" }),
+      ]),
+    );
     var exports = [];
     Object.keys(t).forEach(function (name) {
       if (name.indexOf("count.") === 0) exports.push([name.slice(6), t[name]]);
@@ -575,21 +805,53 @@ function main() {
     exports.sort(function (a, b) {
       return b[1] - a[1];
     });
-    main.appendChild(el("div", { class: "grid" }, [
-      card("Songs by computer", "Failure rates of 20% or more (with at least 3 failures) are marked.",
-        hardwareTable(t), true),
-      card("Why songs failed", "The reason Aulo recorded.", bars(split(t, "songs.failure"), "failure", 8)),
-      card("Song length", "Finished songs.", bars(split(t, "songs.minutes").sort(function (a, b) {
-        return Number(a[0]) - Number(b[0]);
-      }), "minutes", 6)),
-      card("Downloads, videos and shares", null, bars(exports, "count", 8)),
-      card("Instrumental", null, bars([
-        ["Instrumental", t["songs.instrumental"] || 0],
-        ["With vocals", Math.max(0, (t["songs.completed"] || 0) - (t["songs.instrumental"] || 0))],
-      ].filter(function (e) {
-        return e[1] > 0;
-      }), null, 2)),
-    ]));
+    main.appendChild(
+      el("div", { class: "grid" }, [
+        card(
+          "Songs by computer",
+          "Failure rates of 20% or more (with at least 3 failures) are marked.",
+          hardwareTable(t),
+          true,
+        ),
+        card(
+          "Why songs failed",
+          "The reason Aulo recorded.",
+          bars(split(t, "songs.failure"), "failure", 8),
+        ),
+        card(
+          "Song length",
+          "Finished songs.",
+          bars(
+            split(t, "songs.minutes").sort(function (a, b) {
+              return Number(a[0]) - Number(b[0]);
+            }),
+            "minutes",
+            6,
+          ),
+        ),
+        card("Downloads, videos and shares", null, bars(exports, "count", 8)),
+        card(
+          "Instrumental",
+          null,
+          bars(
+            [
+              ["Instrumental", t["songs.instrumental"] || 0],
+              [
+                "With vocals",
+                Math.max(
+                  0,
+                  (t["songs.completed"] || 0) - (t["songs.instrumental"] || 0),
+                ),
+              ],
+            ].filter(function (e) {
+              return e[1] > 0;
+            }),
+            null,
+            2,
+          ),
+        ),
+      ]),
+    );
   }
 
   var shown = null;
@@ -601,14 +863,17 @@ function main() {
     }, 150);
   });
 
-  var buttons = Array.prototype.slice.call(document.querySelectorAll(".periods button"));
+  var buttons = Array.prototype.slice.call(
+    document.querySelectorAll(".periods button"),
+  );
   function load(days) {
     buttons.forEach(function (b) {
       b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
     });
     fetch("/api/counts?days=" + days, { credentials: "same-origin" })
       .then(function (r) {
-        if (!r.ok) throw new Error("The numbers couldn’t be loaded (" + r.status + ").");
+        if (!r.ok)
+          throw new Error("The numbers couldn’t be loaded (" + r.status + ").");
         return r.json();
       })
       .then(function (data) {

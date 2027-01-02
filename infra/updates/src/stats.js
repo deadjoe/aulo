@@ -49,7 +49,14 @@ export function checkCounts({ target, arch, current, channel }, place) {
   ];
 }
 
-const SONG_STATES = ["started", "completed", "failed", "cancelled", "interrupted", "instrumental"];
+const SONG_STATES = [
+  "started",
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+  "instrumental",
+];
 const COUNTERS = [
   "export.m4a",
   "export.mp3",
@@ -104,20 +111,27 @@ export function reportCounts(report, place) {
   }
   const completed = amount(songs.completed);
   const failed = amount(songs.failed);
-  if (completed) counts.push([`songs.completed_by|${platform}|${hardware}`, completed]);
+  if (completed)
+    counts.push([`songs.completed_by|${platform}|${hardware}`, completed]);
   if (failed) counts.push([`songs.failed_by|${platform}|${hardware}`, failed]);
   for (const [reason, n] of entries(songs.failures)) {
-    if (amount(n)) counts.push([`songs.failure|${word(reason, 32)}`, amount(n)]);
+    if (amount(n))
+      counts.push([`songs.failure|${word(reason, 32)}`, amount(n)]);
   }
   for (const [minutes, n] of entries(songs.minutes)) {
-    if (amount(n)) counts.push([`songs.minutes|${word(minutes, 2)}`, amount(n)]);
+    if (amount(n))
+      counts.push([`songs.minutes|${word(minutes, 2)}`, amount(n)]);
   }
   for (const [band, n] of entries(songs.pace)) {
     if (amount(n))
-      counts.push([`songs.pace|${platform}|${hardware}|${word(band, 4)}`, amount(n)]);
+      counts.push([
+        `songs.pace|${platform}|${hardware}|${word(band, 4)}`,
+        amount(n),
+      ]);
   }
   for (const [name, n] of entries(report.counts)) {
-    if (COUNTERS.includes(name) && amount(n)) counts.push([`count.${name}`, amount(n)]);
+    if (COUNTERS.includes(name) && amount(n))
+      counts.push([`count.${name}`, amount(n)]);
   }
   return counts;
 }
