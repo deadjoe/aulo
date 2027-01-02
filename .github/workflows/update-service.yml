@@ -68,9 +68,14 @@ jobs:
             "https://updates.aulo.studio/v1/check/darwin/aarch64/999.0.0?channel=stable&bucket=0")
           [ "$code" = 204 ] || { echo "::error::check answered $code, expected 204"; exit 1; }
           # Reports reach the Worker (the zone's rules let POST /v1/report through); an
-          # empty one is refused without counting anything.
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
-            --data '{}' https://updates.aulo.studio/v1/report)
+          # empty one is refused without counting anything. Right after a deploy the
+          # previous version may still answer for a while (405 before reports existed).
+          for i in $(seq 1 18); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+              --data '{}' https://updates.aulo.studio/v1/report)
+            [ "$code" = 400 ] && break
+            echo "a report answered $code, waiting for the new version ($i)"; sleep 10
+          done
           [ "$code" = 400 ] || { echo "::error::a report answered $code, expected 400 (docs/STATS.md, zone rules)"; exit 1; }
           echo "ok: updates.aulo.studio answers"
           python3 ../../scripts/releases.py status
