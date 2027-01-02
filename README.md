@@ -66,7 +66,7 @@ python3 scripts/version.py set 0.9.0   # change the number everywhere, then merg
 python3 scripts/version.py tag         # on the merged main: tag v0.9.0 and push it
 ```
 
-Pushing the tag builds the macOS DMG and the Windows installer in GitHub Actions; each run keeps them under Artifacts.
+Pushing the tag builds the macOS DMG and the Windows installer in GitHub Actions and publishes them to download.aulo.studio, where no installed Aulo is offered them until a channel is promoted (docs/RELEASING.md).
 
 ## Model preparation
 

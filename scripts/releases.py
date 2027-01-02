@@ -125,13 +125,6 @@ def app_version() -> str:
     return json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 
 
-def offered(kv, version: str) -> list[str]:
-    """The channels that offer *version* to anyone."""
-    return [c for c in CHANNELS
-            if (record := kv.get(f"channel/{c}")) and record.get("version") == version
-            and record.get("rollout", 0) > 0]
-
-
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -161,8 +154,10 @@ def publish(kv, bucket, *, platform: str, version: str, package: Path, signature
         raise SystemExit(f"unknown platform {platform}")
     if not VERSION.match(version) or version != app_version():
         raise SystemExit(f"{version} is not this Aulo's version ({app_version()})")
-    if (channels := offered(kv, version)):
-        raise SystemExit(f"{version} is already offered on {', '.join(channels)}; "
+    # One build per version and platform: packages are cached as never changing, and a
+    # computer that installed a build never takes another one with the same number.
+    if kv.get(f"release/{version}/{platform}") is not None:
+        raise SystemExit(f"{version} is already published for {platform}; "
                          "release a new version instead of replacing it")
     record: dict = {}
     if engine is not None:

@@ -14,41 +14,66 @@ These repository secrets are checked by the _Check release setup_ workflow:
 
 - `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the updater key. Its public half is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, key id 69A49BE710A252A7. Without this key, installed copies of Aulo can never be updated again, so its owner keeps an offline backup.
 - `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: an R2 token with Object Read & Write on `aulo-releases` only.
-- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`: the token deploys the Worker and writes Workers KV. It has Workers Scripts, KV, Tail and Observability on the account, Workers Routes on aulo.studio, and no R2.
+- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`: the token deploys the Worker and writes Workers KV. It has Workers Scripts, Workers KV Storage, Account Settings (read), Workers Tail and Observability on the account, Workers Routes on aulo.studio and User Details (read). It has no R2 and no zone security permissions.
+
+## How Aulo finds updates
+
+- Aulo asks `updates.aulo.studio/v1/check/<target>/<arch>/<version>?channel=<stable|beta>&bucket=<0-99>` two minutes after it opens, then once a day. After a failed check (no connection, say) it asks again an hour later. Settings › Help & About › Check for updates asks at once.
+- It sends only its version, platform, channel and its number from 0 to 99, which each computer picks once at random and keeps in `updates/state.json` in its data folder.
+- With Settings › Install updates automatically on (the default), Aulo downloads a new version in the background and shows a dot on Settings and on Help & About. The new version installs when Aulo quits or the person chooses Restart now. Restart now is refused while a song, the models download or a video is being made.
+- Aulo installs a package only when its signature matches the key built into it. On Windows the installer runs in passive mode: a progress window shows for a few seconds and needs no clicks.
+
+## Channels
+
+Workers KV holds what each channel offers: `channel/stable` and `channel/beta`, each a version and a rollout from 0 to 100.
+
+- Computers with Settings › Get new versions early off ask the stable channel. Computers with it on get whichever of stable and beta is newer.
+- A channel offers its version to the computers whose number is below its rollout. Rollout 100 is everyone on the channel; 0 is no one.
+- A version number is the same kind of number on both channels: a beta is not a separate build. The build tested on beta is the one promoted to stable.
+- The package workflows never change a channel. Only _Release channel_ does (Actions › Release channel › Run workflow).
 
 ## A release
 
-1. Set the version and tag it (README › Versions). The tag runs both package workflows. Each one builds, tests and signs its packages, then publishes them with `scripts/releases.py publish`.
-   - Publishing uploads the packages, plus any Windows engine files R2 doesn't have yet.
+1. Set the version and tag it (README › Versions). The tag runs both package workflows. Each one builds, checks and signs its packages, then publishes them with `scripts/releases.py publish`:
+   - It uploads the packages to `releases/<version>/`, plus any Windows engine files R2 doesn't have yet.
    - It records the release in Workers KV.
-   - No channel offers the release yet.
-2. Run _Check release_ with the version: it checks from outside what the update service offers, each package's signature and contents, the Windows engine files and both installers. Then install the DMG and the Windows installer by hand and test them, or let beta computers test the release first:
-   - Run _Release channel_ with `promote`, the version, channel `beta` and rollout 100.
-   - Beta computers are the ones with Settings › Get new versions early turned on.
-3. Offer the release to everyone: run _Release channel_ with `promote`, channel `stable`, and a rollout.
-   - A rollout below 100 offers the release to that share of computers first. Each computer picked its number from 0 to 99 once, at random.
-   - Raise the rollout by promoting the same version again.
-4. If something is wrong, run _Release channel_ with `pull`. The channel then offers nothing new, and computers that installed the release keep it.
-   - Publish a fixed version, then promote that version.
+   - No channel offers the release yet, so no installed Aulo hears of it.
+2. Offer it to beta computers: run _Release channel_ with `promote`, the version, channel `beta` and rollout 100.
+3. Run _Check release_ with the version and, in `from`, the version before it. It checks from outside what the update service offers, each package's signature and contents, the Windows engine files and both full installers. Before step 2 no channel offers the release, so only the installers can be checked.
+4. Test the update on beta computers: reopen Aulo and wait two minutes, or choose Check for updates.
+5. Offer the release to everyone: run _Release channel_ with `promote`, the same version, channel `stable` and a rollout.
+   - A rollout below 100 offers the release to that share of computers first. Raise it by promoting the same version again.
+   - Running _Check release_ again confirms that stable offers it.
+6. If something is wrong, run _Release channel_ with `pull` and the channel. The channel stops offering its version within about two minutes, and computers that installed it keep it.
+   - Fix it in a new version, then publish and promote that.
    - There is no downgrade: Aulo only installs versions newer than its own.
+
+_Release channel_ with `status` shows what each channel offers.
+
+### Rules the scripts enforce
+
+- A version is published once per platform. Re-running a package workflow for a tag that already published fails rather than replacing the packages: they are cached as never changing, and computers that installed a build would never take a different one with the same number. Tag each version once.
+- A publish fails unless the tag is `v` plus the version in `package.json`.
+- A version can be promoted only once both platforms have published it.
+- A channel never goes back to an older version than it offers.
 
 ## What the updater downloads
 
-- **macOS:** the whole app as `Aulo_<version>_aarch64.app.tar.gz`, about 20 MB.
-- **Windows:** `Aulo_<version>_x64-update.exe`, an installer with everything except `engine/yue2cpp`.
+- **macOS:** the whole app as `Aulo_<version>_aarch64.app.tar.gz`, about 28 MB.
+- **Windows:** `Aulo_<version>_x64-update.exe`, about 22 MB: an installer with everything except `engine/yue2cpp`.
   - Before installing it, the running Aulo downloads the engine files the new `engine/yue2cpp.json` lists and it lacks. It gets them by hash from `download.aulo.studio/engine/`.
   - A release that leaves yue2.cpp unchanged downloads none of those files.
-  - A new yue2.cpp build downloads its libraries, about 150 MB for the CUDA backend.
+  - A new yue2.cpp build downloads the files that changed, about 170 MB, mostly `ggml-cuda.dll`.
   - A new CUDA version downloads about 800 MB.
-- The full installer people download stays whole.
+- The full installer (`Aulo_<version>_x64-setup.exe`, about 626 MB) and the DMG (about 20 MB) stay whole, for people installing Aulo for the first time.
 
-A release whose record says `modelsChange` is never downloaded by itself: it needs a new set of music models, which the person starts.
+A release whose record says `modelsChange` is never downloaded by itself: it needs a new set of music models, which the person starts. `releases.py` always records `false`; a release that needs new models must have `release/<version>` changed in Workers KV before it is promoted.
 
 ## Protection
 
 Both hostnames sit behind Cloudflare, whose DDoS protection is always on. What else keeps them safe and cheap:
 
-- **The Worker** answers only `GET /v1/check/…` and `/health`, has no secrets, and writes nothing. It is reachable only at updates.aulo.studio (no workers.dev or preview address). Each copy reads a key from Workers KV at most once a minute, however many requests arrive, and a request may use at most 50 ms of CPU. A promote or pull therefore reaches computers within about two minutes.
+- **The Worker** answers only `/v1/check/…` and `/health`, to GET or HEAD, has no secrets, and writes nothing. It is reachable only at updates.aulo.studio (no workers.dev or preview address). Each copy reads a key from Workers KV at most once a minute, however many requests arrive, and a request may use at most 50 ms of CPU. A promote or pull therefore reaches computers within about two minutes.
 - **Zone rules**, set in the Cloudflare dashboard for aulo.studio (the deploy token cannot change them):
   - Security › WAF › Custom rules, _Aulo services: only what Aulo asks_, action Block:
 
@@ -64,4 +89,6 @@ Both hostnames sit behind Cloudflare, whose DDoS protection is always on. What e
 
 ## The Worker
 
-The _Update service_ workflow deploys `infra/updates` on pushes to main that change it, then checks that `updates.aulo.studio` answers. Deploying never changes what is offered. To see what each channel offers, run _Release channel_ with `status`.
+The _Update service_ workflow tests `infra/updates` on pull requests that change it, and deploys it on pushes to main that change it (or when run by hand on main; never from another branch), then checks that `updates.aulo.studio` answers. Deploying never changes what is offered.
+
+_Check release setup_ (run by hand) checks the secrets, R2, the downloads host and the zone rules above.

@@ -40,7 +40,8 @@ jobs:
       - name: Build without deploying
         run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker"
       - name: Deploy to updates.aulo.studio
-        if: github.event_name != 'pull_request'
+        # Only main reaches the service computers ask, even when run by hand elsewhere.
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -50,7 +51,8 @@ jobs:
           sed "s/KV_NAMESPACE_ID/$id/" wrangler.toml > wrangler.deploy.toml
           npx wrangler deploy --config wrangler.deploy.toml
       - name: The service answers
-        if: github.event_name != 'pull_request'
+        # Only main reaches the service computers ask, even when run by hand elsewhere.
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           for i in $(seq 1 18); do
             if curl -fsS https://updates.aulo.studio/health | grep -q '"ok":true'; then break; fi
