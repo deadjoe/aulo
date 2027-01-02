@@ -9,6 +9,9 @@ workers_dev = false
 preview_urls = false
 
 routes = [{ pattern = "stats.aulo.studio", custom_domain = true }]
+# The page's script is sent as the source text of a function (src/app.js). Wrangler's
+# default would add __name(...) calls to it, which don't exist in the browser.
+keep_names = false
 
 [limits]
 cpu_ms = 50
