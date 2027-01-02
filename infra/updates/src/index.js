@@ -125,7 +125,9 @@ export function question(url) {
  * Release checks, the deploy's own test and most probes don't count. */
 export function fromAulo(request, { target, arch, current }) {
   return (
-    (request.headers.get("user-agent") ?? "").startsWith("tauri-plugin-updater/") &&
+    (request.headers.get("user-agent") ?? "").startsWith(
+      "tauri-plugin-updater/",
+    ) &&
     PLATFORMS.includes(`${target}-${arch}`) &&
     parseVersion(current) !== null
   );
@@ -143,7 +145,8 @@ function count(env, ctx, counts) {
 
 async function report(request, env, ctx) {
   const length = Number(request.headers.get("content-length") ?? NaN);
-  if (!(length > 0 && length <= REPORT_BYTES)) return json({ error: "too large" }, 413);
+  if (!(length > 0 && length <= REPORT_BYTES))
+    return json({ error: "too large" }, 413);
   const text = await request.text();
   if (text.length > REPORT_BYTES) return json({ error: "too large" }, 413);
   let body;

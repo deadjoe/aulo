@@ -9,23 +9,43 @@ const AUD = "a".repeat(64);
 const ENV = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
 
 const b64url = (bytes) =>
-  Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  Buffer.from(bytes)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 
 const pair = await crypto.subtle.generateKey(
-  { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+  {
+    name: "RSASSA-PKCS1-v1_5",
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: "SHA-256",
+  },
   true,
   ["sign", "verify"],
 );
-const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1" };
+const jwk = {
+  ...(await crypto.subtle.exportKey("jwk", pair.publicKey)),
+  kid: "k1",
+};
 const certs = async (url) => {
   assert.equal(url, `${TEAM}/cdn-cgi/access/certs`);
   return new Response(JSON.stringify({ keys: [jwk] }));
 };
 
-async function token(claims, header = { alg: "RS256", kid: "k1" }, key = pair.privateKey) {
+async function token(
+  claims,
+  header = { alg: "RS256", kid: "k1" },
+  key = pair.privateKey,
+) {
   const head = b64url(JSON.stringify(header));
   const body = b64url(JSON.stringify(claims));
-  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${head}.${body}`));
+  const sig = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    new TextEncoder().encode(`${head}.${body}`),
+  );
   return `${head}.${body}.${b64url(new Uint8Array(sig))}`;
 }
 
@@ -50,25 +70,48 @@ test("the team domain must be a Cloudflare Access team", () => {
 
 test("a valid Access token for this application lets the person in", async () => {
   forgetKeys();
-  assert.equal(await signedIn(request("/", await token(good())), ENV, certs), "owner@example.com");
+  assert.equal(
+    await signedIn(request("/", await token(good())), ENV, certs),
+    "owner@example.com",
+  );
 });
 
 test("anything else stays out: no setup, no token, wrong key, audience, issuer or time", async () => {
   forgetKeys();
   const other = await crypto.subtle.generateKey(
-    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
     true,
     ["sign", "verify"],
   );
   const cases = [
     [request("/", await token(good())), {}],
-    [request("/", await token(good())), { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: "" }],
+    [
+      request("/", await token(good())),
+      { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: "" },
+    ],
     [request("/"), ENV],
     [request("/", "not.a.token"), ENV],
     [request("/", await token(good(), undefined, other.privateKey)), ENV],
     [request("/", await token({ ...good(), aud: ["b".repeat(64)] })), ENV],
-    [request("/", await token({ ...good(), iss: "https://other.cloudflareaccess.com" })), ENV],
-    [request("/", await token({ ...good(), exp: Math.floor(Date.now() / 1000) - 1 })), ENV],
+    [
+      request(
+        "/",
+        await token({ ...good(), iss: "https://other.cloudflareaccess.com" }),
+      ),
+      ENV,
+    ],
+    [
+      request(
+        "/",
+        await token({ ...good(), exp: Math.floor(Date.now() / 1000) - 1 }),
+      ),
+      ENV,
+    ],
     [request("/", await token(good(), { alg: "none", kid: "k1" })), ENV],
     [request("/", await token(good(), { alg: "RS256", kid: "k2" })), ENV],
   ];
@@ -96,14 +139,20 @@ test("without sign-in every path is refused; signed in, the page, script and num
   const jwt = await token(good());
   const page = await handle(request("/", jwt), env, certs);
   assert.equal(page.status, 200);
-  assert.match(page.headers.get("content-security-policy"), /script-src 'self'/);
+  assert.match(
+    page.headers.get("content-security-policy"),
+    /script-src 'self'/,
+  );
   assert.match(await page.text(), /<script src="\/app.js">/);
   assert.equal((await handle(request("/app.js", jwt), env, certs)).status, 200);
   const api = await handle(request("/api/counts?days=30", jwt), env, certs);
   const body = await api.json();
   assert.equal(body.days, 30);
   assert.deepEqual(body.rows, [[since(30), "check", 3]]);
-  assert.equal((await handle(request("/api/counts?days=12", jwt), env, certs)).status, 400);
+  assert.equal(
+    (await handle(request("/api/counts?days=12", jwt), env, certs)).status,
+    400,
+  );
   const post = await handle(
     new Request("https://stats.aulo.studio/", { method: "POST" }),
     env,
@@ -120,7 +169,12 @@ test("a period of N days ends today", async () => {
     prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }),
   };
   const out = await counts(db, 7, now);
-  assert.deepEqual(out, { days: 7, from: "2027-01-25", today: "2027-01-31", rows: [] });
+  assert.deepEqual(out, {
+    days: 7,
+    from: "2027-01-25",
+    today: "2027-01-31",
+    rows: [],
+  });
 });
 
 test("the page script parses on its own", () => {

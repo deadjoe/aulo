@@ -12,7 +12,8 @@ function base64url(text) {
   return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
 }
 
-const decodeJson = (part) => JSON.parse(new TextDecoder().decode(base64url(part)));
+const decodeJson = (part) =>
+  JSON.parse(new TextDecoder().decode(base64url(part)));
 
 /** The team's signing keys, kept for an hour per Worker copy. */
 const cache = new Map();
@@ -32,14 +33,21 @@ async function keys(team, fetcher) {
 export function teamOrigin(value) {
   const text = (value ?? "").trim().replace(/\/+$/, "");
   const origin = text.startsWith("https://") ? text : `https://${text}`;
-  return /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(origin) ? origin : null;
+  return /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(origin)
+    ? origin
+    : null;
 }
 
 /**
  * The signed-in person's email when the request carries a valid Access token for
  * this application, otherwise null.
  */
-export async function signedIn(request, env, fetcher = fetch, now = Date.now()) {
+export async function signedIn(
+  request,
+  env,
+  fetcher = fetch,
+  now = Date.now(),
+) {
   const team = teamOrigin(env.ACCESS_TEAM_DOMAIN);
   const audience = (env.ACCESS_AUD ?? "").trim();
   if (!team || !/^[0-9a-f]{64}$/.test(audience)) return null;
