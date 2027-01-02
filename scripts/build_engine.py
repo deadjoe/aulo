@@ -25,11 +25,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.12.13"
-GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.25"
+GROOVE = "git+https://github.com/deadjoe/yue2_groove@v1.0.26"
 # 0.1.6 as relicensed under Apache-2.0. Its runtime files are those of the yue2-v0.1.6 tag,
 # which is still under CC BY-NC 4.0.
 YUE2 = "git+https://github.com/multimodal-art-projection/YuE@fbd00cca9aaaa2c0601b65b992921367642b8d5e"
-GROOVE_VERSION = "1.0.25"
+GROOVE_VERSION = "1.0.26"
 YUE2_VERSION = "0.1.6"
 
 # Aulo runs only GROOVE's GGUF engine: yue2.cpp samples, decodes and times lyrics with its
@@ -49,17 +49,18 @@ LOCKS = ROOT / "scripts" / "engine-locks"
 
 # GROOVE's GGUF engine runs yue2.cpp, built at the commit GROOVE pins and attached to its
 # releases. The name is an upstream commit and the set of GROOVE's patches on it
-# (engine/yue2cpp there); g2 adds `yue-attend`, which times lyrics. Each GROOVE release
+# (engine/yue2cpp there); g2 adds `yue-attend`, which times lyrics, and g3 lets the
+# acoustic stage of a capped context render a song in one piece. Each GROOVE release
 # builds it again, so each platform's files stay those of the release that last changed its
 # package, tested on real computers; describe() checks that the installed GROOVE still wants
 # this version.
-YUE2CPP_VERSION = "dda3571-g2"
+YUE2CPP_VERSION = "dda3571-g3"
 YUE2CPP_DOWNLOADS = "https://github.com/deadjoe/yue2_groove/releases/download"
 YUE2CPP_ASSETS = {
-    "darwin": ("v1.0.25", f"yue2cpp-{YUE2CPP_VERSION}-macos-arm64-metal.tar.gz",
-               "80073d0ad213fb26dd497afffc74ff8160c5445995a70a735faa07e36d9aa828"),
-    "win32": ("v1.0.25", f"yue2cpp-{YUE2CPP_VERSION}-windows-x64.zip",
-              "59c37c6d73a771585d063836e48eb4833affda4808bb7e6dbec70e07789bf5aa"),
+    "darwin": ("v1.0.26", f"yue2cpp-{YUE2CPP_VERSION}-macos-arm64-metal.tar.gz",
+               "c150076bb5c9e58ee70e2b3390f585e66fc559506785d40f27e8119fee715a87"),
+    "win32": ("v1.0.26", f"yue2cpp-{YUE2CPP_VERSION}-windows-x64.zip",
+              "cbcae73c369593fa8c1f11b212ac241620f85fcfc7f34038ea00618fa0316a97"),
 }
 # What GROOVE's engine runs; the release's server and transcription tools are left out.
 YUE2CPP_UNUSED = ("yue-server", "yue-transcribe", "mp3-codec")

@@ -106,7 +106,7 @@ struct Probe {
 /// The YUE2 // GROOVE and YuE2 releases Aulo is built and tested with. The engine build,
 /// the bridge and the model manifests name the same releases; a test keeps them in step,
 /// so a groove upgrade cannot leave one of them behind.
-pub const GROOVE_VERSION: &str = "1.0.25";
+pub const GROOVE_VERSION: &str = "1.0.26";
 pub const YUE_VERSION: &str = "0.1.6";
 
 fn parse_probe(bytes: &[u8]) -> Result<EngineStatus, String> {
@@ -350,7 +350,7 @@ mod tests {
 
     use super::*;
 
-    const GOOD: &str = r#"{"protocolVersion":4,"event":"probe","engineVersion":"1.0.25","yueVersion":"0.1.6","device":"metal","backend":"gguf"}"#;
+    const GOOD: &str = r#"{"protocolVersion":4,"event":"probe","engineVersion":"1.0.26","yueVersion":"0.1.6","device":"metal","backend":"gguf"}"#;
 
     #[test]
     fn the_engine_never_writes_bytecode_and_always_speaks_utf8() {
@@ -417,7 +417,7 @@ mod tests {
     fn rejects_noise_wrong_versions_and_unknown_backends() {
         for bad in [
             format!("log\n{GOOD}"),
-            GOOD.replace("1.0.25", "1.0.24"),
+            GOOD.replace("1.0.26", "1.0.25"),
             // PyTorch engines are not shipped any more.
             GOOD.replace("\"gguf\"", "\"torch\""),
             GOOD.replace("\"metal\"", "\"mps\""),
