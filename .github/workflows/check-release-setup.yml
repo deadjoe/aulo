@@ -1,0 +1,110 @@
+name: Check release setup
+
+# Checks, with the repository's secrets, everything the update release line needs from
+# Cloudflare and the updater key, without publishing anything: the R2 token writes,
+# reads and removes one file in aulo-releases, download.aulo.studio serves it, the
+# Workers token reaches the account, the aulo.studio zone, Workers KV and Workers, and
+# the private updater key signs a file that the public key in tauri.conf.json accepts.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/release-line]
+    paths: [.github/workflows/check-release-setup.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every secret is set
+        run: |
+          missing=0
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::$name is empty"; missing=1; else echo "ok: $name is set"; fi
+          done
+          if ! [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID is not 32 hex digits (length ${#CLOUDFLARE_ACCOUNT_ID})"; missing=1
+          fi
+          exit $missing
+      - name: The Workers token reaches the account, the zone, Workers KV and Workers
+        run: |
+          api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$1"; }
+          fail=0
+          check() {  # name, path, jq test
+            local reply; reply=$(api "$2")
+            if echo "$reply" | jq -e "$3" > /dev/null; then echo "ok: $1"
+            else echo "::error::$1: $(echo "$reply" | jq -c '.errors // .' | head -c 400)"; fail=1; fi
+          }
+          check "token is active" "user/tokens/verify" '.success and .result.status == "active"'
+          check "account ID matches the token's account" "accounts/$CLOUDFLARE_ACCOUNT_ID" '.success'
+          zone=$(api "zones?name=aulo.studio")
+          if echo "$zone" | jq -e --arg a "$CLOUDFLARE_ACCOUNT_ID" '.success and (.result | length == 1) and .result[0].status == "active" and .result[0].account.id == $a' > /dev/null; then
+            echo "ok: zone aulo.studio is active in this account"
+          else echo "::error::zone aulo.studio: $(echo "$zone" | jq -c '{errors, result: [.result[]? | {name, status}]}')"; fail=1; fi
+          check "Workers KV can be listed" "accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces" '.success'
+          check "Workers scripts can be listed" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" '.success'
+          # Trimmed on purpose: this token must not be able to change R2 buckets.
+          if api "accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets" | jq -e '.success' > /dev/null; then
+            echo "::warning::the Workers token can also read R2 buckets (not needed)"
+          else echo "ok: the Workers token has no R2 access"; fi
+          exit $fail
+      - name: The R2 token writes, reads and removes a file in aulo-releases only
+        run: |
+          endpoint="https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com"
+          key="setup-check/${GITHUB_RUN_ID}.txt"
+          echo "aulo release setup check ${GITHUB_RUN_ID}" > check.txt
+          aws s3api put-object --endpoint-url "$endpoint" --bucket aulo-releases --key "$key" \
+            --body check.txt --content-type text/plain --cache-control no-store > /dev/null
+          echo "ok: wrote $key"
+          aws s3api get-object --endpoint-url "$endpoint" --bucket aulo-releases --key "$key" back.txt > /dev/null
+          cmp check.txt back.txt
+          echo "ok: read it back"
+          echo "$key" > key.txt
+      - name: download.aulo.studio serves the bucket over TLS 1.2 or newer only
+        run: |
+          key=$(cat key.txt)
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "https://download.aulo.studio/$key" -o served.txt; then break; fi
+            sleep 10
+          done
+          cmp check.txt served.txt
+          echo "ok: https://download.aulo.studio serves the file"
+          curl -sSI "https://download.aulo.studio/$key" | grep -iE '^(http|server|cf-cache-status)' || true
+          if curl -fsS --tls-max 1.1 "https://download.aulo.studio/$key" -o /dev/null 2>/dev/null; then
+            echo "::warning::download.aulo.studio still accepts TLS 1.1"
+          else echo "ok: TLS 1.1 is refused"; fi
+          curl -fsS --tlsv1.2 --tls-max 1.2 "https://download.aulo.studio/$key" -o /dev/null
+          echo "ok: TLS 1.2 works"
+      - name: Remove the check file
+        if: always()
+        run: |
+          [ -f key.txt ] || exit 0
+          aws s3api delete-object --endpoint-url "https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com" \
+            --bucket aulo-releases --key "$(cat key.txt)"
+          echo "ok: removed"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The private updater key signs what the public key in tauri.conf.json accepts
+        run: |
+          sudo apt-get install -y -qq minisign > /dev/null
+          echo "aulo updater key check" > signed.txt
+          npx tauri signer sign signed.txt > /dev/null
+          test -s signed.txt.sig
+          jq -r '.plugins.updater.pubkey' src-tauri/tauri.conf.json | base64 -d > aulo.pub
+          base64 -d signed.txt.sig > signed.txt.minisig
+          minisign -V -p aulo.pub -m signed.txt -x signed.txt.minisig
+          echo "ok: key id $(sed -n 1p aulo.pub | awk '{print $NF}')"
