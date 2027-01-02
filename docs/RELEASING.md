@@ -21,7 +21,7 @@ These repository secrets are checked by the _Check release setup_ workflow:
 - Aulo asks `updates.aulo.studio/v1/check/<target>/<arch>/<version>?channel=<stable|beta>&bucket=<0-99>` two minutes after it opens, then once a day. After a failed check (no connection, say) it asks again an hour later. Settings › Help & About › Check for updates asks at once.
 - It sends only its version, platform, channel and its number from 0 to 99, which each computer picks once at random and keeps in `updates/state.json` in its data folder.
 - With Settings › Install updates automatically on (the default), Aulo downloads a new version in the background and shows a dot on Settings and on Help & About. The new version installs when Aulo quits or the person chooses Restart now. Restart now is refused while a song, the models download or a video is being made.
-- Aulo installs a package only when its signature matches the key built into it. On Windows the installer runs in passive mode: a progress window shows for a few seconds and needs no clicks.
+- Aulo installs a package only when its signature matches the key built into it and names the version the update service announced (`requireSignedVersion`), so a tampered answer can't pair a new number with an older package. It never installs an older version than its own. The update service's answer itself is not signed: the most it can do is offer nothing or a real, signed Aulo release. On Windows the installer runs in passive mode: a progress window shows for a few seconds and needs no clicks.
 
 ## Channels
 
@@ -73,6 +73,7 @@ A release whose record says `modelsChange` is never downloaded by itself: it nee
 
 Both hostnames sit behind Cloudflare, whose DDoS protection is always on. What else keeps them safe and cheap:
 
+- **Signatures** are what make updates safe, not the servers: even someone who took over R2, Workers KV or the Worker could not get Aulo to install anything the updater key didn't sign. On Windows the engine files an update downloads are checked against the SHA-256 list inside the new, signed installer before they are used.
 - **The Worker** answers only `/v1/check/…` and `/health`, to GET or HEAD, has no secrets, and writes nothing. It is reachable only at updates.aulo.studio (no workers.dev or preview address). Each copy reads a key from Workers KV at most once a minute, however many requests arrive, and a request may use at most 50 ms of CPU. A promote or pull therefore reaches computers within about two minutes.
 - **Zone rules**, set in the Cloudflare dashboard for aulo.studio (the deploy token cannot change them):
   - Security › WAF › Custom rules, _Aulo services: only what Aulo asks_, action Block:

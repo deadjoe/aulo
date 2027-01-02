@@ -7,7 +7,8 @@ For each platform it asks updates.aulo.studio what a copy of the older version h
 each channel. For the release it is offered, it downloads the package from
 download.aulo.studio and checks:
 
-- its signature against the public key in src-tauri/tauri.conf.json (with minisign);
+- its signature against the public key in src-tauri/tauri.conf.json (with minisign),
+  and that the signature names the version;
 - on macOS, that the app inside is the version;
 - on Windows, every engine file the release lists: present, the right size and SHA-256.
 
@@ -81,16 +82,28 @@ def offered(platform: str, current: str, channel: str) -> dict | None:
     return json.loads(body)
 
 
-def verify_signature(package: Path, signature: str, work: Path) -> None:
+def verify_signature(package: Path, signature: str, version: str, work: Path) -> None:
     public = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text())["plugins"]["updater"]["pubkey"]
     (work / "aulo.pub").write_bytes(base64.b64decode(public))
     (work / "package.minisig").write_bytes(base64.b64decode(signature))
     result = subprocess.run(["minisign", "-V", "-p", str(work / "aulo.pub"), "-m", str(package),
                              "-x", str(work / "package.minisig")], capture_output=True, text=True)
-    if result.returncode == 0:
-        ok(f"{package.name}: signature matches Aulo's public key")
-    else:
+    if result.returncode != 0:
         fail(f"{package.name}: signature does not verify: {result.stderr.strip() or result.stdout.strip()}")
+        return
+    ok(f"{package.name}: signature matches Aulo's public key")
+    # Aulo requires the signature to name the version it was made for (requireSignedVersion
+    # in tauri.conf.json), so an answer can't pair a new number with an older package. The
+    # trusted comment is covered by the signature minisign just checked.
+    comment = next((line.removeprefix("trusted comment: ")
+                    for line in (work / "package.minisig").read_text().splitlines()
+                    if line.startswith("trusted comment: ")), "")
+    signed = next((f.removeprefix("version:") for f in comment.split("\t")
+                   if f.startswith("version:")), None)
+    if signed == version:
+        ok(f"{package.name}: signed for {signed}")
+    else:
+        fail(f"{package.name}: signed for {signed or 'no version'}, not {version}")
 
 
 def check_mac_app(package: Path, version: str) -> None:
@@ -153,7 +166,7 @@ def main() -> int:
                 package = work / answer["url"].rsplit("/", 1)[-1]
                 size, digest = download(answer["url"], package)
                 ok(f"downloaded {answer['url']} ({size / 1e6:.1f} MB, sha256 {digest[:12]}…)")
-                verify_signature(package, answer["signature"], work)
+                verify_signature(package, answer["signature"], version, work)
                 if platform == "darwin-aarch64":
                     check_mac_app(package, version)
                 elif "engine" in answer:
