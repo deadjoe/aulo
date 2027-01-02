@@ -14,7 +14,14 @@
 // checks and the daily usage reports (POST /v1/report) only add to counters per day in
 // D1 (src/stats.js).
 
-import { checkCounts, country, day, record, reportCounts } from "./stats.js";
+import {
+  checkCounts,
+  country,
+  day,
+  marks,
+  record,
+  reportCounts,
+} from "./stats.js";
 
 export const CHANNELS = ["stable", "beta"];
 export const PLATFORMS = ["darwin-aarch64", "windows-x86_64"];
@@ -133,12 +140,12 @@ export function fromAulo(request, { target, arch, current }) {
   );
 }
 
-/** The largest report accepted; a real one is about 1.5 KB. */
-export const REPORT_BYTES = 16 * 1024;
+/** The largest report accepted; one reaching back 60 busy days is about 30 KB. */
+export const REPORT_BYTES = 64 * 1024;
 
 /** Count in the background: the answer never waits for it, nor fails with it. */
 function count(env, ctx, counts) {
-  const work = record(env.STATS, day(), counts).catch(() => undefined);
+  const work = record(env.STATS, counts).catch(() => undefined);
   if (ctx?.waitUntil) ctx.waitUntil(work);
   return work;
 }
@@ -177,7 +184,16 @@ export async function handle(request, env, ctx) {
   if (!asked) return json({ error: "not found" }, 404);
   const answer = await offer(env.RELEASES, asked);
   if (request.method === "GET" && fromAulo(request, asked)) {
-    count(env, ctx, checkCounts(asked, country(request)));
+    const today = day();
+    count(
+      env,
+      ctx,
+      checkCounts(asked, country(request), marks(url)).map(([name, n]) => [
+        today,
+        name,
+        n,
+      ]),
+    );
   }
   return answer ? json(answer) : none();
 }

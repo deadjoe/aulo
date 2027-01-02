@@ -1,11 +1,13 @@
-//! New versions of Aulo: looked for at most once a day, two minutes after Aulo opens
-//! when the last look was a day ago or more, downloaded in the background, and installed when Aulo quits or the person chooses
-//! Restart now. Never while a song is being made, the models download or a video is
-//! being made.
+//! New versions of Aulo: looked for two minutes after Aulo opens on a UTC day it hasn't
+//! looked yet, then once a day and at each new UTC day while it runs; downloaded in the
+//! background, and installed when Aulo quits or the person chooses Restart now. Never
+//! while a song is being made, the models download or a video is being made.
 //!
 //! Each look asks updates.aulo.studio for this version, platform, update channel and a
 //! number from 0 to 99 this computer picked once at random (for releasing to part of
-//! everyone first); nothing else about the person or the computer is sent. What's
+//! everyone first), and says whether it is this computer's first look of the UTC day,
+//! week and month, and ever, so the service can count copies in use without telling
+//! computers apart (docs/STATS.md). Nothing else about the person or the computer is sent. What's
 //! downloaded is installed only when its signature matches the key built into Aulo
 //! (`plugins.updater.pubkey` in tauri.conf.json).
 use crate::Held;
@@ -23,9 +25,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 /// The update service. `{{…}}` is filled in by the updater.
 const ENDPOINT: &str =
     "https://updates.aulo.studio/v1/check/{{target}}/{{arch}}/{{current_version}}";
-/// The first look after Aulo opens, and how often it looks after that. Opening Aulo
-/// again within a day doesn't look again, so the update service hears from each
-/// computer about once a day (docs/RELEASING.md counts those looks).
+/// The first look after Aulo opens on a day it hasn't looked yet, and how often it looks
+/// after that.
 const FIRST_CHECK: Duration = Duration::from_secs(2 * 60);
 const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// After a look that failed (no connection, say), the next one comes sooner.
@@ -93,13 +94,45 @@ impl Default for Updates {
     }
 }
 
-/// This computer's lasting choices: its number for staged releases, and when it last
-/// heard from the update service.
+/// This computer's lasting choices: its number for staged releases, when it last heard
+/// from the update service, and the UTC day, week and month the service last counted it.
 #[derive(Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
     bucket: Option<u8>,
     checked_at: Option<u64>,
+    counted_day: Option<String>,
+    counted_week: Option<String>,
+    counted_month: Option<String>,
+}
+
+/// What a look at *now* tells the service to count: d, w and m for this computer's first
+/// look of the UTC day, week and month, and n for its first look ever.
+fn marks(saved: &Saved, now: u64) -> String {
+    let (day, week, month) = crate::usage::periods(now);
+    let mut out = String::new();
+    if saved.counted_day.as_deref() != Some(day.as_str()) {
+        out.push('d');
+    }
+    if saved.counted_week.as_deref() != Some(week.as_str()) {
+        out.push('w');
+    }
+    if saved.counted_month.as_deref() != Some(month.as_str()) {
+        out.push('m');
+    }
+    // A computer that heard from the service before this was counted isn't new.
+    if saved.checked_at.is_none() && saved.counted_day.is_none() {
+        out.push('n');
+    }
+    out
+}
+
+/// After the service answered a look made at *now*: counted for that day, week and month.
+fn counted(saved: &mut Saved, now: u64) {
+    let (day, week, month) = crate::usage::periods(now);
+    saved.counted_day = Some(day);
+    saved.counted_week = Some(week);
+    saved.counted_month = Some(month);
 }
 
 fn folder(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -141,10 +174,11 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// The address asked, with the channel and this computer's number.
-fn endpoint(beta: bool, bucket: u8) -> String {
+/// The address asked, with the channel, this computer's number and what to count
+/// (`count=` with nothing after it: a look that adds no copy).
+fn endpoint(beta: bool, bucket: u8, marks: &str) -> String {
     let channel = if beta { "beta" } else { "stable" };
-    format!("{ENDPOINT}?channel={channel}&bucket={bucket}")
+    format!("{ENDPOINT}?channel={channel}&bucket={bucket}&count={marks}")
 }
 
 /// Whether this build can update itself: a release build that carries the update key.
@@ -326,7 +360,9 @@ async fn look_inner(
     let folder = folder(app).map_err(&other)?;
     let settings = crate::settings::current(app);
     updates.set(app, |s| s.state = "checking");
-    let url = tauri::Url::parse(&endpoint(settings.beta_updates, bucket(&folder)))
+    let asked_at = now_ms();
+    let count = marks(&read_saved(&folder), asked_at);
+    let url = tauri::Url::parse(&endpoint(settings.beta_updates, bucket(&folder), &count))
         .map_err(|e| other(e.to_string()))?;
     let handle = app.clone();
     let updater = app
@@ -342,6 +378,7 @@ async fn look_inner(
     let checked = now_ms();
     let mut saved = read_saved(&folder);
     saved.checked_at = Some(checked);
+    counted(&mut saved, asked_at);
     write_saved(&folder, &saved);
     let Some(mut update) = found else {
         remove_packages(&folder, None);
@@ -543,14 +580,28 @@ fn remove_packages(folder: &Path, keep: Option<&str>) {
     }
 }
 
-/// How long after opening Aulo to look first: a day after the last look that heard
-/// back, and never sooner than two minutes.
-fn first_look(checked_at: Option<u64>, now: u64) -> Duration {
+/// How long after opening Aulo to look first: two minutes on a UTC day it hasn't been
+/// counted yet, otherwise a day after the last look that heard back (never sooner than
+/// two minutes, and never later than the next UTC day).
+fn first_look(saved: &Saved, now: u64) -> Duration {
+    if saved.counted_day.as_deref() != Some(crate::usage::periods(now).0.as_str()) {
+        return FIRST_CHECK;
+    }
     // A look "in the future" means the clock was set back: look soon rather than wait.
-    let since = checked_at
+    let since = saved
+        .checked_at
         .filter(|at| *at <= now)
         .map_or(EVERY, |at| Duration::from_millis(now - at));
-    EVERY.saturating_sub(since).max(FIRST_CHECK)
+    EVERY
+        .saturating_sub(since)
+        .min(next_day(now, 0))
+        .max(FIRST_CHECK)
+}
+
+/// How long until the next UTC day, and *spread* more (so copies don't all ask at once).
+fn next_day(now: u64, spread: u8) -> Duration {
+    let day = 86_400_000;
+    Duration::from_millis(day - now % day) + Duration::from_secs(u64::from(spread) * 6)
 }
 
 /// Look now and then, in the background, while Aulo runs.
@@ -573,12 +624,11 @@ pub fn start(app: &tauri::AppHandle) {
                     .starts_with(|c: char| c.is_ascii_digit())
             })
         });
-        let checked = if waiting {
-            None
-        } else {
-            read_saved(&folder).checked_at
-        };
-        first_look(checked, now_ms())
+        let mut saved = read_saved(&folder);
+        if waiting {
+            saved.counted_day = None;
+        }
+        first_look(&saved, now_ms())
     });
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -586,7 +636,10 @@ pub fn start(app: &tauri::AppHandle) {
         loop {
             let auto = crate::settings::current(&handle).auto_update;
             let ok = tauri::async_runtime::block_on(look(handle.clone(), auto));
-            std::thread::sleep(if ok { EVERY } else { RETRY });
+            // Also at each new UTC day, so a day Aulo runs through is counted as in use.
+            let spread = folder(&handle).map_or(0, |f| bucket(&f));
+            let wait = if ok { EVERY } else { RETRY };
+            std::thread::sleep(wait.min(next_day(now_ms(), spread)).max(FIRST_CHECK));
         }
     });
 }
@@ -659,19 +712,67 @@ mod tests {
     use super::*;
 
     #[test]
-    fn opening_aulo_again_within_a_day_does_not_look_again() {
+    fn aulo_looks_soon_on_a_day_it_was_not_counted_and_otherwise_waits() {
         let hour = 3_600_000;
-        assert_eq!(first_look(None, 100 * hour), FIRST_CHECK);
-        assert_eq!(first_look(Some(0), 30 * hour), FIRST_CHECK);
-        assert_eq!(first_look(Some(0), 24 * hour), FIRST_CHECK);
+        // 2027-01-02 00:00 UTC.
+        let midnight = 1_798_848_000_000;
+        let counted_at = |at: u64| {
+            let mut saved = Saved {
+                checked_at: Some(at),
+                ..Saved::default()
+            };
+            counted(&mut saved, at);
+            saved
+        };
+        assert_eq!(first_look(&Saved::default(), midnight), FIRST_CHECK);
+        // Counted at 01:00; opened again at 05:00 the same day: waits until the next
+        // UTC day (19 h), which comes before a full day since the look.
+        let early = counted_at(midnight + hour);
         assert_eq!(
-            first_look(Some(0), 10 * hour),
-            Duration::from_secs(14 * 3600)
+            first_look(&early, midnight + 5 * hour),
+            Duration::from_secs(19 * 3600)
         );
-        // Just before the day is up: still two minutes, never sooner.
-        assert_eq!(first_look(Some(0), 24 * hour - 1000), FIRST_CHECK);
-        // A clock set back doesn't hold the look off.
-        assert_eq!(first_look(Some(50 * hour), 10 * hour), FIRST_CHECK);
+        // Counted at 20:00; opened at 21:00: the next UTC day is 3 h away.
+        let late = counted_at(midnight + 20 * hour);
+        assert_eq!(
+            first_look(&late, midnight + 21 * hour),
+            Duration::from_secs(3 * 3600)
+        );
+        // Opened the next UTC day, though less than a day after the look: soon.
+        assert_eq!(first_look(&late, midnight + 25 * hour), FIRST_CHECK);
+        // Never sooner than two minutes.
+        assert_eq!(first_look(&late, midnight + 24 * hour - 1000), FIRST_CHECK);
+        // A clock set back to an uncounted day looks soon.
+        assert_eq!(first_look(&late, midnight - 10 * hour), FIRST_CHECK);
+    }
+
+    #[test]
+    fn each_look_says_whether_it_is_the_first_of_the_day_week_month_or_ever() {
+        // Friday 2027-01-01 12:00 UTC.
+        let friday = 1_798_804_800_000;
+        let hour = 3_600_000;
+        let mut saved = Saved::default();
+        assert_eq!(marks(&saved, friday), "dwmn");
+        saved.checked_at = Some(friday);
+        counted(&mut saved, friday);
+        assert_eq!(marks(&saved, friday + hour), "");
+        // Saturday: a new day, same week and month.
+        assert_eq!(marks(&saved, friday + 24 * hour), "d");
+        // Monday 2027-01-04: a new week.
+        assert_eq!(marks(&saved, friday + 72 * hour), "dw");
+        // A computer that looked before counting began isn't new.
+        let older = Saved {
+            checked_at: Some(friday),
+            ..Saved::default()
+        };
+        assert_eq!(marks(&older, friday), "dwm");
+        // The last day of December, then January.
+        let mut december = Saved {
+            checked_at: Some(friday - 24 * hour),
+            ..Saved::default()
+        };
+        counted(&mut december, friday - 24 * hour);
+        assert_eq!(marks(&december, friday), "dm");
     }
 
     #[test]
@@ -711,13 +812,14 @@ mod tests {
     }
 
     #[test]
-    fn the_update_service_hears_only_version_platform_channel_and_a_random_number() {
-        let url = endpoint(false, 7);
+    fn the_update_service_hears_only_version_platform_channel_a_random_number_and_what_to_count() {
+        let url = endpoint(false, 7, "");
         assert_eq!(
             url,
-            "https://updates.aulo.studio/v1/check/{{target}}/{{arch}}/{{current_version}}?channel=stable&bucket=7"
+            "https://updates.aulo.studio/v1/check/{{target}}/{{arch}}/{{current_version}}?channel=stable&bucket=7&count="
         );
-        assert!(endpoint(true, 99).ends_with("?channel=beta&bucket=99"));
+        assert!(endpoint(true, 99, "d").ends_with("?channel=beta&bucket=99&count=d"));
+        assert!(endpoint(true, 3, "dwmn").ends_with("?channel=beta&bucket=3&count=dwmn"));
         assert!(tauri::Url::parse(&url).is_ok());
     }
 

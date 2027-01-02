@@ -2,7 +2,7 @@
 //!
 //! On a day Aulo is used, it sends at most one report to updates.aulo.studio: this
 //! version, the kind of computer in rough sizes, whether it can make songs, and counts
-//! of what happened since the last report. It carries no number or name for the
+//! of what happened since the last report, by the UTC day it happened on. It carries no number or name for the
 //! computer or the person: each report says whether it is this computer's first of the
 //! week, of the month and ever, so the reports can be counted without telling computers
 //! apart. Nothing anyone wrote or made (lyrics, styles, titles, files) is ever in it,
@@ -33,7 +33,9 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const STATE: &str = "usage.json";
 /// A computer's first report covers at most the day before it.
 const FIRST_WINDOW_MS: u64 = 24 * 60 * 60 * 1000;
-pub const SCHEMA: u32 = 1;
+/// What happened longer ago than this many days is left out of a report.
+pub const MOST_DAYS: u64 = 60;
+pub const SCHEMA: u32 = 2;
 
 /// Things counted between reports that no record keeps.
 pub const COUNTERS: [&str; 7] = [
@@ -55,7 +57,8 @@ struct State {
     month: Option<String>,
     /// When the last report was sent: the next one counts what happened after it.
     sent_ms: Option<u64>,
-    counters: BTreeMap<String, u32>,
+    /// `COUNTERS` not yet reported, by UTC day.
+    counters: BTreeMap<String, BTreeMap<String, u32>>,
 }
 
 /// Keeps reads and writes of the state file one at a time.
@@ -95,7 +98,13 @@ pub fn count(app: &tauri::AppHandle, name: &'static str) {
     let usage = app.state::<Usage>();
     let _one = usage.0.held();
     let mut state = read_state(&path);
-    let n = state.counters.entry(name.to_string()).or_default();
+    let today = periods(now_ms()).0;
+    let n = state
+        .counters
+        .entry(today)
+        .or_default()
+        .entry(name.to_string())
+        .or_default();
     *n = n.saturating_add(1);
     write_state(&path, &state);
 }
@@ -223,22 +232,55 @@ pub fn system(h: &crate::Hardware) -> System {
     }
 }
 
+fn zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// What happened to songs on one UTC day (only what isn't zero is sent).
 #[derive(Debug, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Songs {
-    /// Songs asked for since the last report.
+    /// Songs asked for that day.
+    #[serde(skip_serializing_if = "zero")]
     pub started: u32,
-    /// Songs that ended since the last report, by how.
+    /// Songs that ended that day, by how.
+    #[serde(skip_serializing_if = "zero")]
     pub completed: u32,
+    #[serde(skip_serializing_if = "zero")]
     pub failed: u32,
+    #[serde(skip_serializing_if = "zero")]
     pub cancelled: u32,
+    #[serde(skip_serializing_if = "zero")]
     pub interrupted: u32,
+    /// Failed songs by reason.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub failures: BTreeMap<String, u32>,
+    /// Finished songs that were instrumental.
+    #[serde(skip_serializing_if = "zero")]
     pub instrumental: u32,
     /// Finished songs by whole minutes of audio ("3" is 3:00 to 3:59, "5" five or more).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub minutes: BTreeMap<String, u32>,
     /// Finished songs by how many seconds each second of audio took to make.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pace: BTreeMap<String, u32>,
+}
+
+impl Songs {
+    fn is_empty(&self) -> bool {
+        *self == Songs::default()
+    }
+}
+
+/// One UTC day of a report.
+#[derive(Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Day {
+    #[serde(skip_serializing_if = "Songs::is_empty")]
+    pub songs: Songs,
+    /// Downloads, videos and shares (`COUNTERS`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub counts: BTreeMap<String, u32>,
 }
 
 /// How many seconds each second of audio took, in steps that tell engines apart.
@@ -253,17 +295,20 @@ pub fn pace_band(ratio: f64) -> &'static str {
     }
 }
 
-/// What happened to songs between *from* (exclusive) and *to*.
-pub fn songs(works: &[Work], from: u64, to: u64) -> Songs {
+/// What happened to songs between *from* (exclusive) and *to*, by the UTC day it
+/// happened on: a song is asked for on the day it was created and ends on the day it
+/// finished, failed or stopped.
+pub fn songs(works: &[Work], from: u64, to: u64) -> BTreeMap<String, Songs> {
     let within = |ms: u64| ms > from && ms <= to;
-    let mut out = Songs::default();
+    let mut days: BTreeMap<String, Songs> = BTreeMap::new();
     for work in works {
         if within(work.created_ms) {
-            out.started += 1;
+            days.entry(periods(work.created_ms).0).or_default().started += 1;
         }
         let Some(ended) = work.finished_ms.filter(|ms| within(*ms)) else {
             continue;
         };
+        let out = days.entry(periods(ended).0).or_default();
         match work.state {
             SongState::Completed => {
                 out.completed += 1;
@@ -294,7 +339,7 @@ pub fn songs(works: &[Work], from: u64, to: u64) -> Songs {
             SongState::Queued | SongState::Running => {}
         }
     }
-    out
+    days
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -315,8 +360,8 @@ pub struct Report {
     pub can_create: String,
     /// Where the music models are: "verified", "not_started", "downloading", "paused"…
     pub models: String,
-    pub songs: Songs,
-    pub counts: BTreeMap<String, u32>,
+    /// What happened since the last report, by UTC day ("2027-01-02").
+    pub days: BTreeMap<String, Day>,
 }
 
 pub struct Inputs<'a> {
@@ -332,10 +377,38 @@ pub struct Inputs<'a> {
 
 fn build(state: &State, i: Inputs) -> Report {
     let (_, week, month) = periods(i.now);
+    let oldest = i.now.saturating_sub(MOST_DAYS * 86_400_000);
     let from = state
         .sent_ms
         .filter(|ms| *ms <= i.now)
-        .unwrap_or(i.now.saturating_sub(FIRST_WINDOW_MS));
+        .unwrap_or(i.now.saturating_sub(FIRST_WINDOW_MS))
+        .max(oldest);
+    let (oldest_day, today) = (periods(oldest).0, periods(i.now).0);
+    let mut days: BTreeMap<String, Day> = songs(i.works, from, i.now)
+        .into_iter()
+        .map(|(day, songs)| {
+            (
+                day,
+                Day {
+                    songs,
+                    ..Day::default()
+                },
+            )
+        })
+        .collect();
+    for (day, counters) in &state.counters {
+        if *day < oldest_day || *day > today {
+            continue;
+        }
+        let counts: BTreeMap<String, u32> = counters
+            .iter()
+            .filter(|(k, n)| COUNTERS.contains(&k.as_str()) && **n > 0)
+            .map(|(k, n)| (k.clone(), *n))
+            .collect();
+        if !counts.is_empty() {
+            days.entry(day.clone()).or_default().counts = counts;
+        }
+    }
     Report {
         schema: SCHEMA,
         first_of_week: state.week.as_deref() != Some(week.as_str()),
@@ -356,13 +429,7 @@ fn build(state: &State, i: Inputs) -> Report {
         },
         can_create: code(&i.can_create),
         models: code(&i.models),
-        songs: songs(i.works, from, i.now),
-        counts: state
-            .counters
-            .iter()
-            .filter(|(k, _)| COUNTERS.contains(&k.as_str()))
-            .map(|(k, v)| (k.clone(), *v))
-            .collect(),
+        days,
     }
 }
 
@@ -371,8 +438,8 @@ fn due(state: &State, now: u64) -> bool {
     state.day.as_deref() != Some(periods(now).0.as_str())
 }
 
-/// The report as it would be sent now, built from this computer's current state.
-async fn current_report(app: &tauri::AppHandle) -> Result<Report, String> {
+/// The report as it would be sent at *now*, built from this computer's current state.
+async fn current_report(app: &tauri::AppHandle, now: u64) -> Result<Report, String> {
     let path = state_path(app).ok_or("no data folder")?;
     let state = {
         let usage = app.state::<Usage>();
@@ -398,7 +465,7 @@ async fn current_report(app: &tauri::AppHandle) -> Result<Report, String> {
         build(
             &state,
             Inputs {
-                now: now_ms(),
+                now,
                 version,
                 settings: &settings,
                 hardware: &hardware,
@@ -416,7 +483,7 @@ async fn current_report(app: &tauri::AppHandle) -> Result<Report, String> {
 /// Settings › See what's sent: the report exactly as Aulo would send it now.
 #[tauri::command]
 pub async fn usage_report(app: tauri::AppHandle) -> Result<String, String> {
-    let report = current_report(&app).await?;
+    let report = current_report(&app, now_ms()).await?;
     serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
 }
 
@@ -448,7 +515,7 @@ async fn report_if_due(app: &tauri::AppHandle) {
     if !due(&read_state(&path), now) {
         return;
     }
-    let Ok(report) = current_report(app).await else {
+    let Ok(report) = current_report(app, now).await else {
         return;
     };
     let sent = tauri::async_runtime::spawn_blocking(move || send(&report).map(|_| report))
@@ -463,14 +530,24 @@ async fn report_if_due(app: &tauri::AppHandle) {
         state.day = Some(day);
         state.week = Some(week);
         state.month = Some(month);
+        // The report counted songs up to *now*; the next one starts there.
         state.sent_ms = Some(now);
         // Counts made while the report was on its way stay for the next one.
-        for (name, n) in &report.counts {
-            if let Some(kept) = state.counters.get_mut(name) {
-                *kept = kept.saturating_sub(*n);
+        for (day, sent) in &report.days {
+            if let Some(kept) = state.counters.get_mut(day) {
+                for (name, n) in &sent.counts {
+                    if let Some(k) = kept.get_mut(name) {
+                        *k = k.saturating_sub(*n);
+                    }
+                }
             }
         }
-        state.counters.retain(|_, n| *n > 0);
+        // Days too old to report are dropped.
+        let oldest = periods(now.saturating_sub(MOST_DAYS * 86_400_000)).0;
+        state.counters.retain(|day, kept| {
+            kept.retain(|_, n| *n > 0);
+            !kept.is_empty() && *day >= oldest
+        });
         write_state(&path, &state);
     }
 }

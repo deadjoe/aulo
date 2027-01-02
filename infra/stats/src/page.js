@@ -1,10 +1,11 @@
-// The stats page's HTML and styles; src/app.js draws it from /api/counts.
+// The stats page's HTML and styles; src/app.js fills in its words (src/text.js) and
+// draws it from /api/summary.
 // Colors follow Aulo's own dark palette. The two data colors (orange, blue) pass the
 // dataviz palette check on the card surface #1a1d19: lightness band, chroma, color
 // vision deficiency separation and 3:1 contrast.
 
 export const PAGE = `<!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -31,7 +32,7 @@ export const PAGE = `<!doctype html>
 body {
   background: var(--page);
   color: var(--text);
-  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   padding: 32px clamp(16px, 4vw, 48px) 64px;
 }
 header.top {
@@ -40,8 +41,15 @@ header.top {
 }
 h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
 h1 span { color: var(--accent); }
+h1 span.plain { color: var(--text); }
 .sub { color: var(--muted); font-size: 13px; margin-top: 4px; max-width: 640px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .periods { display: flex; gap: 4px; background: var(--card); padding: 4px; border-radius: 999px; }
+.controls > button, .controls > a {
+  border: 0; background: var(--card); color: var(--soft); font: inherit; font-size: 13px;
+  padding: 10px 14px; border-radius: 999px; cursor: pointer; text-decoration: none;
+}
+.controls > button:hover, .controls > a:hover { background: var(--raised); color: var(--text); }
 .periods button {
   border: 0; background: none; color: var(--soft); font: inherit; font-size: 13px;
   padding: 6px 14px; border-radius: 999px; cursor: pointer;
@@ -92,25 +100,30 @@ details.data table { margin-top: 8px; }
 .tip b { display: block; margin-bottom: 2px; }
 .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .status { color: var(--muted); padding: 40px 0; }
-footer { color: var(--muted); font-size: 12px; margin-top: 40px; max-width: 760px; }
+.foot { color: var(--muted); font-size: 12px; margin-top: 40px; max-width: 760px; }
+main { max-width: 1400px; }
+header.top { max-width: 1400px; }
 </style>
 </head>
 <body>
 <header class="top">
   <div>
-    <h1><span>Aulo</span> usage</h1>
-    <p class="sub">Counted per day (UTC), with no addresses or computer numbers kept. “In use” counts every Aulo’s daily update check; everything else comes from the copies that share usage statistics.</p>
+    <h1><span>Aulo</span> <span id="title" class="plain"></span></h1>
+    <p class="sub" id="intro"></p>
   </div>
-  <div class="periods" role="group" aria-label="Period">
-    <button data-days="7">7 days</button>
-    <button data-days="30">30 days</button>
-    <button data-days="90">90 days</button>
-    <button data-days="365">1 year</button>
+  <div class="controls">
+    <div class="periods" role="group">
+      <button data-days="7"></button>
+      <button data-days="30"></button>
+      <button data-days="90"></button>
+      <button data-days="365"></button>
+    </div>
+    <button id="lang" type="button"></button>
+    <a id="export" href="/api/summary?days=30&amp;download=1"></a>
   </div>
 </header>
-<main id="main"><p class="status">Loading…</p></main>
+<main id="main"><p class="status">…</p></main>
 <div class="tip" id="tip" role="tooltip"></div>
-<footer>Each Aulo checks for updates about once a day, so a day’s checks come close to the copies in use that day; a copy opened on two days counts on both. New installs and monthly users count only copies that share statistics; reinstalling after removing Aulo’s data counts as new.</footer>
 <script src="/app.js"></script>
 </body>
 </html>

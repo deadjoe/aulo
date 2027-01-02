@@ -16,7 +16,7 @@ test("the bundled page script runs on its own", () => {
       env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
     });
     const bundle = readFileSync(join(out, "index.js"), "utf8");
-    const start = bundle.indexOf("function main()");
+    const start = bundle.indexOf("function main(");
     assert.ok(start >= 0, "the bundle holds main");
     const end = bundle.indexOf("\nvar APP", start);
     assert.ok(end > start, "the bundle builds APP from main");
@@ -24,6 +24,8 @@ test("the bundled page script runs on its own", () => {
     assert.doesNotMatch(source, /__name\(/);
     // It parses, and runs without any global the page doesn't give it.
     new Function("(" + source + ")");
+    // Only its own argument (the page's words), renamed or not, comes from outside.
+    assert.doesNotMatch(source, /text_exports|__export/);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
