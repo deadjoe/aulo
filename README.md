@@ -55,7 +55,7 @@ For a local macOS development bundle:
 npm run tauri build -- --debug --bundles app
 ```
 
-Production distribution requires signing, notarization where applicable, and platform testing. The macOS app has an ad hoc signature: it seals the app's files, but names no developer and is not notarized. The Windows installer is not signed. Both systems therefore warn about a download. Publishing a release is a manual step.
+Production distribution requires signing, notarization where applicable, and platform testing. The macOS app has an ad hoc signature: it seals the app's files, but names no developer and is not notarized. The Windows installer is not signed. Both systems therefore warn about a download. Publishing a release and offering it to Aulo's updater are described in [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Versions
 

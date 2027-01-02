@@ -1,0 +1,14 @@
+# Aulo's update service. Deployed by .github/workflows/update-service.yml, which fills in
+# the Workers KV namespace (titled aulo-releases, created there the first time) and
+# deploys with the repository's Cloudflare secrets. See docs/RELEASING.md.
+name = "aulo-updates"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+routes = [{ pattern = "updates.aulo.studio", custom_domain = true }]
+
+[[kv_namespaces]]
+binding = "RELEASES"
+id = "KV_NAMESPACE_ID"

@@ -1,0 +1,49 @@
+# Releasing and updates
+
+Aulo updates itself (`src-tauri/src/updates.rs`). The parts outside the app, all under
+aulo.studio in Cloudflare:
+
+- **download.aulo.studio**: the R2 bucket `aulo-releases`.
+  - `releases/<version>/` holds each release's packages: the updater packages, the DMG and the full Windows installer.
+  - `engine/<sha256>` holds the Windows GGUF engine's files, each stored once.
+- **updates.aulo.studio**: the Worker in `infra/updates`, which answers Aulo's checks from Workers KV (namespace `aulo-releases`).
+
+## Secrets
+
+These repository secrets are checked by the _Check release setup_ workflow:
+
+- `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the updater key. Its public half is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, key id 69A49BE710A252A7. Without this key, installed copies of Aulo can never be updated again, so its owner keeps an offline backup.
+- `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: an R2 token with Object Read & Write on `aulo-releases` only.
+- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`: the token deploys the Worker and writes Workers KV. It has Workers Scripts, KV, Tail and Observability on the account, Workers Routes on aulo.studio, and no R2.
+
+## A release
+
+1. Set the version and tag it (README › Versions). The tag runs both package workflows. Each one builds, tests and signs its packages, then publishes them with `scripts/releases.py publish`.
+   - Publishing uploads the packages, plus any Windows engine files R2 doesn't have yet.
+   - It records the release in Workers KV.
+   - No channel offers the release yet.
+2. Install the DMG and the Windows installer by hand and test them, or let beta computers test the release first:
+   - Run _Release channel_ with `promote`, the version, channel `beta` and rollout 100.
+   - Beta computers are the ones with Settings › Get new versions early turned on.
+3. Offer the release to everyone: run _Release channel_ with `promote`, channel `stable`, and a rollout.
+   - A rollout below 100 offers the release to that share of computers first. Each computer picked its number from 0 to 99 once, at random.
+   - Raise the rollout by promoting the same version again.
+4. If something is wrong, run _Release channel_ with `pull`. The channel then offers nothing new, and computers that installed the release keep it.
+   - Publish a fixed version, then promote that version.
+   - There is no downgrade: Aulo only installs versions newer than its own.
+
+## What the updater downloads
+
+- **macOS:** the whole app as `Aulo_<version>_aarch64.app.tar.gz`, about 20 MB.
+- **Windows:** `Aulo_<version>_x64-update.exe`, an installer with everything except `engine/yue2cpp`.
+  - Before installing it, the running Aulo downloads the engine files the new `engine/yue2cpp.json` lists and it lacks. It gets them by hash from `download.aulo.studio/engine/`.
+  - A release that leaves yue2.cpp unchanged downloads none of those files.
+  - A new yue2.cpp build downloads its libraries, about 150 MB for the CUDA backend.
+  - A new CUDA version downloads about 800 MB.
+- The full installer people download stays whole.
+
+A release whose record says `modelsChange` is never downloaded by itself: it needs a new set of music models, which the person starts.
+
+## The Worker
+
+The _Update service_ workflow deploys `infra/updates` on pushes to main that change it, then checks that `updates.aulo.studio` answers. Deploying never changes what is offered. To see what each channel offers, run _Release channel_ with `status`.

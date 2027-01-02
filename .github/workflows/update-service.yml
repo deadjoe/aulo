@@ -1,0 +1,68 @@
+name: Update service
+
+# Tests and deploys Aulo's update service (infra/updates) to updates.aulo.studio. The
+# Workers KV namespace it reads (aulo-releases) is created the first time. What the
+# service offers is changed only by the Release channel workflow and the package
+# workflows, never by deploying.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude/release-line]
+    paths: [infra/updates/**, .github/workflows/update-service.yml]
+  pull_request:
+    paths: [infra/updates/**]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-service
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    defaults:
+      run:
+        working-directory: infra/updates
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: infra/updates/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Build without deploying
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker"
+      - name: Deploy to updates.aulo.studio
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          id=$(python3 ../../scripts/releases.py namespace)
+          [[ "$id" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::no Workers KV namespace id"; exit 1; }
+          sed "s/KV_NAMESPACE_ID/$id/" wrangler.toml > wrangler.deploy.toml
+          npx wrangler deploy --config wrangler.deploy.toml
+      - name: The service answers
+        if: github.event_name != 'pull_request'
+        run: |
+          for i in $(seq 1 18); do
+            if curl -fsS https://updates.aulo.studio/health | grep -q '"ok":true'; then break; fi
+            echo "waiting for updates.aulo.studio ($i)"; sleep 10
+          done
+          curl -fsS https://updates.aulo.studio/health
+          # Nothing newer than 999.0.0: always "no update".
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://updates.aulo.studio/v1/check/darwin/aarch64/999.0.0?channel=stable&bucket=0")
+          [ "$code" = 204 ] || { echo "::error::check answered $code, expected 204"; exit 1; }
+          echo "ok: updates.aulo.studio answers"
+          python3 ../../scripts/releases.py status
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

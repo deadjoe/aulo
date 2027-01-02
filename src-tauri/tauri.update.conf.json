@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "engine/python/": "engine/python/",
+      "engine/engine.json": "engine/engine.json",
+      "engine/yue2cpp.json": "engine/yue2cpp.json"
+    }
+  }
+}
