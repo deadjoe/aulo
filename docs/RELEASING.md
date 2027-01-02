@@ -44,6 +44,24 @@ These repository secrets are checked by the _Check release setup_ workflow:
 
 A release whose record says `modelsChange` is never downloaded by itself: it needs a new set of music models, which the person starts.
 
+## Protection
+
+Both hostnames sit behind Cloudflare, whose DDoS protection is always on. What else keeps them safe and cheap:
+
+- **The Worker** answers only `GET /v1/check/…` and `/health`, has no secrets, and writes nothing. It is reachable only at updates.aulo.studio (no workers.dev or preview address). Each copy reads a key from Workers KV at most once a minute, however many requests arrive, and a request may use at most 50 ms of CPU. A promote or pull therefore reaches computers within about two minutes.
+- **Zone rules**, set in the Cloudflare dashboard for aulo.studio (the deploy token cannot change them):
+  - Security › WAF › Custom rules, _Aulo services: only what Aulo asks_, action Block:
+
+    ```
+    (http.host eq "updates.aulo.studio" and (http.request.method ne "GET" or not (starts_with(http.request.uri.path, "/v1/check/") or http.request.uri.path eq "/health")))
+    or (http.host eq "download.aulo.studio" and (not http.request.method in {"GET" "HEAD"} or not (starts_with(http.request.uri.path, "/releases/") or starts_with(http.request.uri.path, "/engine/") or starts_with(http.request.uri.path, "/setup-check/"))))
+    ```
+
+  - Security › WAF › Rate limiting rules, _Aulo update checks_: URI Path starts with `/v1/check/`, counted per IP, more than 20 requests in 10 seconds, Block for 10 seconds. One Aulo checks once a day.
+  - Caching › Cache Rules, _Aulo downloads_: hostname equals `download.aulo.studio`, Eligible for cache, Edge TTL from the origin's Cache-Control. Packages never change under a name (`releases.py` uploads them as immutable), so repeated downloads come from Cloudflare's cache instead of R2. Files over 512 MB are not cached on the Free plan.
+  - **Leave Bot Fight Mode off** (Security › Bots), and don't use _I'm Under Attack_ or challenges on these hostnames. Aulo is not a browser: a challenge would stop its update checks and downloads, and on the Free plan Bot Fight Mode cannot be switched off for one hostname. Blocking AI crawlers is fine.
+- **Billing:** a usage or billing notification (Notifications) warns by email before costs grow. A Workers spending limit would also stop the account's other Workers, so an alert is preferred.
+
 ## The Worker
 
 The _Update service_ workflow deploys `infra/updates` on pushes to main that change it, then checks that `updates.aulo.studio` answers. Deploying never changes what is offered. To see what each channel offers, run _Release channel_ with `status`.

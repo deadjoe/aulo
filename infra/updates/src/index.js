@@ -30,25 +30,39 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-const none = () =>
-  new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+const HEADERS = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
+const none = () => new Response(null, { status: 204, headers: HEADERS });
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: {
-      "content-type": "application/json",
-      "cache-control": "no-store",
-    },
+    headers: { ...HEADERS, "content-type": "application/json" },
   });
 
-async function read(kv, key) {
+// What this copy of the Worker read lately, per namespace. However many checks arrive, each
+// key is read from KV at most once a minute here, so a flood of requests costs no KV reads;
+// a promote or pull reaches every computer within about two minutes (KV's own spread).
+export const REMEMBER_MS = 60_000;
+const remembered = new WeakMap();
+
+async function read(kv, key, now = Date.now()) {
+  let keys = remembered.get(kv);
+  if (!keys) remembered.set(kv, (keys = new Map()));
+  const kept = keys.get(key);
+  if (kept && now - kept.at < REMEMBER_MS) return kept.value;
   const text = await kv.get(key);
-  if (text === null) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
+  let value = null;
+  if (text !== null) {
+    try {
+      value = JSON.parse(text);
+    } catch {
+      value = null;
+    }
   }
+  keys.set(key, { at: now, value });
+  return value;
 }
 
 /** The release this computer should get, or null. */
@@ -86,10 +100,13 @@ export async function offer(kv, { target, arch, current, channel, bucket }) {
 
 /** The request's question, or null when it isn't one. */
 export function question(url) {
+  if (url.pathname.length > 80) return null;
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts.length !== 5 || parts[0] !== "v1" || parts[1] !== "check")
     return null;
-  const [, , target, arch, current] = parts.map(decodeURIComponent);
+  // Aulo's own names and numbers need no escapes; anything escaped isn't a check.
+  if (!parts.every((part) => /^[A-Za-z0-9._-]+$/.test(part))) return null;
+  const [, , target, arch, current] = parts;
   const channel = CHANNELS.includes(url.searchParams.get("channel"))
     ? url.searchParams.get("channel")
     : "stable";

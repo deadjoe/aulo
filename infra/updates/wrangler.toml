@@ -4,10 +4,15 @@
 name = "aulo-updates"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
+# Reachable only at updates.aulo.studio, behind the zone's security rules (docs/RELEASING.md).
 workers_dev = false
 preview_urls = false
 
 routes = [{ pattern = "updates.aulo.studio", custom_domain = true }]
+
+# A check takes well under a millisecond of CPU; the cap bounds what any request can cost.
+[limits]
+cpu_ms = 50
 
 [[kv_namespaces]]
 binding = "RELEASES"
