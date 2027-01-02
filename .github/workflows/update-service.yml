@@ -7,7 +7,7 @@ name: Update service
 on:
   workflow_dispatch:
   push:
-    branches: [main, claude/release-line]
+    branches: [main]
     paths: [infra/updates/**, .github/workflows/update-service.yml]
   pull_request:
     paths: [infra/updates/**]

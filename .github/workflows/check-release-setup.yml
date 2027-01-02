@@ -7,9 +7,6 @@ name: Check release setup
 # the private updater key signs a file that the public key in tauri.conf.json accepts.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/release-line]
-    paths: [.github/workflows/check-release-setup.yml]
 
 permissions:
   contents: read
