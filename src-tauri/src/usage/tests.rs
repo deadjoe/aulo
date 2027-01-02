@@ -143,7 +143,9 @@ fn songs_are_counted_by_outcome_length_and_pace_without_their_words() {
         finished(from - 10, from - 9, from - 1, 30.0),
         work(NOW - 100, "running"),
     ];
-    let songs = songs(&works, from, NOW);
+    let days = songs(&works, from, NOW);
+    assert_eq!(days.keys().collect::<Vec<_>>(), ["2027-01-02"]);
+    let songs = &days["2027-01-02"];
     assert_eq!(songs.started, 5);
     assert_eq!((songs.completed, songs.failed), (2, 2));
     assert_eq!(songs.instrumental, 1);
@@ -156,6 +158,30 @@ fn songs_are_counted_by_outcome_length_and_pace_without_their_words() {
         BTreeMap::from([("0".into(), 1), ("3".into(), 1)])
     );
     assert_eq!(songs.pace, BTreeMap::from([("2-3".into(), 2)]));
+}
+
+#[test]
+fn songs_count_on_the_utc_day_they_were_asked_for_and_ended() {
+    let midnight = NOW - DAY / 2;
+    // Asked for at 23:50 on 1 January, finished at 00:10 on 2 January.
+    let across = finished(
+        midnight - 600_000,
+        midnight - 590_000,
+        midnight + 600_000,
+        120.0,
+    );
+    let mut cancelled = work(midnight - 3_600_000, "cancelled");
+    cancelled.finished_ms = Some(midnight - 3_000_000);
+    let days = songs(&[across, cancelled], NOW - 2 * DAY, NOW);
+    let first = &days["2027-01-01"];
+    assert_eq!((first.started, first.completed, first.cancelled), (2, 0, 1));
+    let second = &days["2027-01-02"];
+    assert_eq!((second.started, second.completed), (0, 1));
+    // Only what isn't zero is sent.
+    assert_eq!(
+        serde_json::to_string(first).unwrap(),
+        r#"{"started":2,"cancelled":1}"#
+    );
 }
 
 #[test]
@@ -193,10 +219,28 @@ fn one_report_a_day_and_only_known_counts() {
     state.day = Some(periods(NOW).0);
     assert!(!due(&state, NOW + 1000));
     assert!(due(&state, NOW + DAY));
-    state.counters.insert("video".into(), 2);
-    state.counters.insert("something.else".into(), 9);
+    state.counters.insert(
+        "2027-01-01".into(),
+        BTreeMap::from([("video".into(), 2), ("something.else".into(), 9)]),
+    );
+    state.counters.insert(
+        "2027-01-02".into(),
+        BTreeMap::from([("export.mp3".into(), 1)]),
+    );
+    // Older than a report reaches back: left out.
+    state
+        .counters
+        .insert("2026-10-01".into(), BTreeMap::from([("share".into(), 4)]));
     let r = report(&state, &mac(), &[]);
-    assert_eq!(r.counts, BTreeMap::from([("video".into(), 2)]));
+    assert_eq!(r.days.len(), 2);
+    assert_eq!(
+        r.days["2027-01-01"].counts,
+        BTreeMap::from([("video".into(), 2)])
+    );
+    assert_eq!(
+        r.days["2027-01-02"].counts,
+        BTreeMap::from([("export.mp3".into(), 1)])
+    );
 }
 
 #[test]

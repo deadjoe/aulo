@@ -1,96 +1,34 @@
-// The stats page's script, sent as /app.js. `main` runs in the browser: it must not use
-// anything from this module, and is sent as its own source text.
+// The stats page's script, sent as /app.js. `main` runs in the browser with the page's
+// words (src/text.js) as its argument: it must not use anything else from this module,
+// and is sent as its own source text. It draws /api/summary (src/summary.js).
+import { TEXT } from "./text.js";
 
 /* eslint-disable no-var */
-function main() {
+function main(TEXT) {
   "use strict";
   var SERIES = ["var(--series-1)", "var(--series-2)"];
   var main = document.getElementById("main");
   var tip = document.getElementById("tip");
-  var regions = null;
+  var KEY = "aulo-stats-lang";
+  var lang = "zh";
   try {
-    regions = new Intl.DisplayNames(["en"], { type: "region" });
+    lang = localStorage.getItem(KEY) === "en" ? "en" : "zh";
   } catch (e) {
-    regions = null;
+    lang = "zh";
   }
-  var nf = new Intl.NumberFormat("en");
-
-  var LABELS = {
-    plan: {
-      full: "Can make full-length songs",
-      small: "Small context (8 GB card)",
-      small_mac: "Mac with less than 16 GB",
-      intel_mac: "Intel Mac",
-      no_nvidia_card: "No NVIDIA card found",
-      small_card: "NVIDIA card under 8 GB",
-      old_card: "NVIDIA card too old",
-      old_driver: "NVIDIA driver too old",
-      other_system: "Other system",
-    },
-    can_create: {
-      ready: "Ready to make songs",
-      models: "Waiting for the music models",
-      engine: "Engine starting or stuck",
-      damaged: "Engine damaged",
-      unsupported: "Computer not supported",
-      unknown: "Unknown",
-    },
-    models: {
-      verified: "Ready",
-      not_started: "Not downloaded",
-      downloading: "Downloading",
-      paused: "Paused",
-      unverified: "Needs checking again",
-      failed: "Failed",
-      unknown: "Unknown",
-    },
-    platform: {
-      "darwin-aarch64": "Mac",
-      "windows-x86_64": "Windows",
-      macos: "Mac",
-      windows: "Windows",
-    },
-    minutes: {
-      0: "Under 1 min",
-      1: "1–2 min",
-      2: "2–3 min",
-      3: "3–4 min",
-      4: "4–5 min",
-      5: "5 min or more",
-    },
-    pace: {
-      "<1": "faster than the song",
-      "1-2": "1–2 s per second",
-      "2-3": "2–3 s per second",
-      "3-5": "3–5 s per second",
-      "5-8": "5–8 s per second",
-      "8+": "8+ s per second",
-    },
-    failure: {
-      lyrics_too_long: "Lyrics too long for this computer",
-      out_of_memory: "Ran out of memory",
-      graphics_driver: "Graphics driver too old",
-      models_damaged: "Music models damaged",
-      models_unverified: "Music models need checking",
-      engine_damaged: "Engine files missing",
-      folder_name: "Models folder name unreadable",
-      engine_files: "Engine files not downloaded",
-      engine_start: "Engine could not start",
-      engine_stopped: "Engine stopped",
-      engine_hang: "Engine stopped responding",
-      unknown: "Unknown",
-      other: "Other",
-    },
-    count: {
-      "export.m4a": "Downloads as M4A",
-      "export.mp3": "Downloads as MP3",
-      "export.wav": "Downloads as WAV",
-      "export.flac": "Downloads as FLAC",
-      video: "Videos made",
-      "video.lyrics": "Videos with lyrics asked for",
-      share: "Shared",
-    },
-  };
+  var T = TEXT[lang];
+  var nf = new Intl.NumberFormat(lang === "zh" ? "zh-CN" : "en");
+  var regions = null;
+  function setRegions() {
+    try {
+      regions = new Intl.DisplayNames([lang === "zh" ? "zh-CN" : "en"], {
+        type: "region",
+      });
+    } catch (e) {
+      regions = null;
+    }
+  }
+  setRegions();
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
@@ -112,19 +50,43 @@ function main() {
     });
     return node;
   }
-  function label(group, key) {
-    return (LABELS[group] && LABELS[group][key]) || key;
+  /** A code's words, or the code itself when there are none. */
+  function value(group, key) {
+    if (key === "other") return T.ui.other;
+    var words = T.values[group];
+    return (words && words[key]) || key;
   }
   function country(code) {
-    if (code === "XX") return "Unknown";
+    if (code === "XX") return T.ui.unknown;
     try {
       return (regions && regions.of(code)) || code;
     } catch (e) {
       return code;
     }
   }
-  function pct(part, whole) {
-    return whole ? Math.round((part / whole) * 100) + "%" : "–";
+  /** "Apple M1 Max · Mac" from "macos|Apple M1 Max". */
+  function computer(key) {
+    var p = key.split("|");
+    return (
+      (p[1] === "other" ? T.ui.other : p[1]) + " · " + value("platform", p[0])
+    );
+  }
+  function num(n) {
+    return n === null || n === undefined ? "–" : nf.format(n);
+  }
+  function percent(n) {
+    return n === null || n === undefined ? "–" : nf.format(n) + "%";
+  }
+  function shortDay(day) {
+    var d = new Date(day + "T00:00:00Z");
+    return d.toLocaleDateString(lang === "zh" ? "zh-CN" : "en", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  }
+  function span(from, to) {
+    return from === to ? shortDay(from) : shortDay(from) + " – " + shortDay(to);
   }
 
   function showTip(event, title, lines) {
@@ -153,42 +115,6 @@ function main() {
     tip.style.display = "none";
   }
 
-  /** Every day of the period, oldest first. */
-  function daysOf(data) {
-    var out = [];
-    var t = Date.parse(data.from + "T00:00:00Z");
-    var end = Date.parse(data.today + "T00:00:00Z");
-    for (; t <= end; t += 86400000)
-      out.push(new Date(t).toISOString().slice(0, 10));
-    return out;
-  }
-
-  function index(data) {
-    var byDay = {};
-    var total = {};
-    data.rows.forEach(function (r) {
-      var day = r[0];
-      var name = r[1];
-      var n = r[2];
-      (byDay[day] = byDay[day] || {})[name] =
-        ((byDay[day] || {})[name] || 0) + n;
-      total[name] = (total[name] || 0) + n;
-    });
-    return { byDay: byDay, total: total };
-  }
-
-  /** Counters under *prefix* ("check.version"), summed over the period, largest first. */
-  function split(total, prefix) {
-    var out = [];
-    Object.keys(total).forEach(function (name) {
-      if (name.indexOf(prefix + "|") === 0)
-        out.push([name.slice(prefix.length + 1), total[name]]);
-    });
-    return out.sort(function (a, b) {
-      return b[1] - a[1];
-    });
-  }
-
   function niceMax(v) {
     if (v <= 4) return 4;
     var p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -196,65 +122,6 @@ function main() {
     for (var i = 0; i < steps.length; i++)
       if (steps[i] * p >= v) return steps[i] * p;
     return 10 * p;
-  }
-
-  function shortDay(day) {
-    var d = new Date(day + "T00:00:00Z");
-    return d.toLocaleDateString("en", {
-      month: "short",
-      day: "numeric",
-      timeZone: "UTC",
-    });
-  }
-
-  function card(title, help, body, wide) {
-    return el("section", { class: wide ? "card wide" : "card" }, [
-      el("h3", { text: title }),
-      help ? el("p", { class: "help", text: help }) : null,
-      body,
-    ]);
-  }
-
-  function bars(entries, group, most, nameOf) {
-    var list = entries.slice(0, most || 8);
-    var rest = entries.slice(most || 8);
-    if (rest.length) {
-      list.push([
-        "Other",
-        rest.reduce(function (s, e) {
-          return s + e[1];
-        }, 0),
-      ]);
-    }
-    if (!list.length)
-      return el("p", { class: "empty", text: "Nothing counted yet." });
-    var whole = entries.reduce(function (s, e) {
-      return s + e[1];
-    }, 0);
-    var top = list.reduce(function (m, e) {
-      return Math.max(m, e[1]);
-    }, 0);
-    return el(
-      "div",
-      { class: "bars" },
-      list.map(function (e) {
-        var name =
-          e[0] === "Other"
-            ? "Other"
-            : nameOf
-              ? nameOf(e[0])
-              : label(group, e[0]);
-        var fill = el("div", { class: "fill" });
-        fill.style.width = Math.max(1, (e[1] / top) * 100) + "%";
-        var num = el("div", { class: "num", text: nf.format(e[1]) });
-        num.appendChild(el("span", { text: pct(e[1], whole) }));
-        return el("div", { class: "bar" }, [
-          el("div", { class: "name", text: name, title: name }),
-          el("div", { class: "track" }, [fill]),
-          num,
-        ]);
-      }),
-    );
   }
 
   function legend(names) {
@@ -276,7 +143,7 @@ function main() {
     var head = el(
       "tr",
       null,
-      [el("th", { text: "Day" })].concat(
+      [el("th", { text: T.ui.day })].concat(
         series.map(function (s) {
           return el("th", { class: "n", text: s.name });
         }),
@@ -294,7 +161,7 @@ function main() {
       );
     });
     return el("details", { class: "data" }, [
-      el("summary", { text: "Show as a table" }),
+      el("summary", { text: T.ui.showTable }),
       el("table", null, [el("thead", null, [head]), el("tbody", null, rows)]),
     ]);
   }
@@ -336,7 +203,9 @@ function main() {
     return { g: g, iw: iw, ih: ih };
   }
 
-  function lineChart(days, series) {
+  /** Lines for *series*; *extra* shows only in the tooltip and the table. */
+  function lineChart(days, series, extra) {
+    extra = extra || [];
     var max = niceMax(
       Math.max.apply(
         null,
@@ -379,6 +248,12 @@ function main() {
     });
     for (var k = 1; k < ends.length; k++) {
       if (ends[k].y - ends[k - 1].y < 14) ends[k].y = ends[k - 1].y + 14;
+    }
+    // Not below the axis (equal lines at 0): moved up instead.
+    var bottom = PAD.t + f.ih;
+    for (var j = ends.length - 1; j >= 0; j--) {
+      var limit = j === ends.length - 1 ? bottom : ends[j + 1].y - 14;
+      if (ends[j].y > limit) ends[j].y = limit;
     }
     ends.forEach(function (e) {
       var t = svg("text", { x: PAD.l + f.iw + 8, y: e.y + 4 });
@@ -428,12 +303,18 @@ function main() {
       showTip(
         event,
         shortDay(days[i]),
-        series.map(function (s, si) {
-          return {
-            color: SERIES[si],
-            text: s.name + ": " + nf.format(s.values[i]),
-          };
-        }),
+        series
+          .map(function (s, si) {
+            return {
+              color: SERIES[si],
+              text: s.name + ": " + nf.format(s.values[i]),
+            };
+          })
+          .concat(
+            extra.map(function (s) {
+              return { text: s.name + ": " + nf.format(s.values[i]) };
+            }),
+          ),
       );
     });
     hit.addEventListener("mouseleave", function () {
@@ -451,7 +332,7 @@ function main() {
         }),
       ),
       f.g,
-      dataTable(days, series),
+      dataTable(days, series.concat(extra)),
     ]);
   }
 
@@ -518,343 +399,389 @@ function main() {
     ]);
   }
 
-  function tile(name, value, note) {
-    return el("div", { class: "tile" }, [
-      el("div", { class: "label", text: name }),
-      el("div", { class: "value", text: value }),
+  function card(key, body, wide, title) {
+    return el("section", { class: wide ? "card wide" : "card" }, [
+      el("h3", { text: title || T.labels[key] || key }),
+      T.defs[key] ? el("p", { class: "help", text: T.defs[key] }) : null,
+      body,
+    ]);
+  }
+
+  /** Bars for summary items: *amount* is "perDay" or "count". */
+  function bars(items, amount, name, most) {
+    most = most || 8;
+    var list = items.slice(0, most).map(function (item) {
+      return {
+        name: name(item.key),
+        amount: item[amount],
+        percent: item.percent,
+      };
+    });
+    var rest = items.slice(most);
+    if (rest.length) {
+      list.push({
+        name: T.ui.other,
+        amount:
+          Math.round(
+            rest.reduce(function (s, i) {
+              return s + i[amount];
+            }, 0) * 10,
+          ) / 10,
+        percent:
+          Math.round(
+            rest.reduce(function (s, i) {
+              return s + (i.percent || 0);
+            }, 0) * 10,
+          ) / 10,
+      });
+    }
+    if (!list.length) return el("p", { class: "empty", text: T.ui.empty });
+    var top = list.reduce(function (m, e) {
+      return Math.max(m, e.amount);
+    }, 0);
+    return el(
+      "div",
+      { class: "bars" },
+      list.map(function (e) {
+        var fill = el("div", { class: "fill" });
+        fill.style.width = Math.max(1, top ? (e.amount / top) * 100 : 0) + "%";
+        var n = el("div", {
+          class: "num",
+          text:
+            num(e.amount) + (amount === "perDay" ? " / " + T.ui.perDay : ""),
+        });
+        n.appendChild(el("span", { text: percent(e.percent) }));
+        return el("div", { class: "bar" }, [
+          el("div", { class: "name", text: e.name, title: e.name }),
+          el("div", { class: "track" }, [fill]),
+          n,
+        ]);
+      }),
+    );
+  }
+
+  function tile(key, shown, note) {
+    return el("div", { class: "tile", title: T.defs[key] || "" }, [
+      el("div", { class: "label", text: T.labels[key] }),
+      el("div", { class: "value", text: shown }),
       note ? el("div", { class: "note", text: note }) : null,
     ]);
   }
 
-  function hardwareTable(total) {
-    var rows = {};
-    function add(prefix, field) {
-      split(total, prefix).forEach(function (e) {
-        var key = e[0];
-        (rows[key] = rows[key] || { finished: 0, failed: 0, pace: {} })[
-          field
-        ] += e[1];
-      });
-    }
-    add("songs.completed_by", "finished");
-    add("songs.failed_by", "failed");
-    split(total, "songs.pace").forEach(function (e) {
-      var parts = e[0].split("|");
-      var key = parts[0] + "|" + parts[1];
-      var row = (rows[key] = rows[key] || { finished: 0, failed: 0, pace: {} });
-      row.pace[parts[2]] = (row.pace[parts[2]] || 0) + e[1];
-    });
-    var keys = Object.keys(rows).sort(function (a, b) {
-      return (
-        rows[b].finished + rows[b].failed - (rows[a].finished + rows[a].failed)
-      );
-    });
-    if (!keys.length)
-      return el("p", { class: "empty", text: "No songs counted yet." });
-    var body = keys.slice(0, 15).map(function (key) {
-      var r = rows[key];
-      var parts = key.split("|");
-      var usual = Object.keys(r.pace).sort(function (a, b) {
-        return r.pace[b] - r.pace[a];
-      })[0];
-      var rate = r.finished + r.failed ? r.failed / (r.finished + r.failed) : 0;
-      var rateCell = el("td", { class: "n" });
-      var rateText = el("span", { text: pct(r.failed, r.finished + r.failed) });
-      if (rate >= 0.2 && r.failed >= 3) rateText.className = "warn";
-      rateCell.appendChild(rateText);
-      return el("tr", null, [
-        el("td", {
-          text:
-            (parts[1] === "other" ? "Other " : parts[1]) +
-            " · " +
-            label("platform", parts[0]),
-        }),
-        el("td", { class: "n", text: nf.format(r.finished) }),
-        el("td", { class: "n", text: nf.format(r.failed) }),
-        rateCell,
-        el("td", { text: usual ? label("pace", usual) : "–" }),
-      ]);
-    });
+  function songsTable(rows) {
+    if (!rows.length) return el("p", { class: "empty", text: T.ui.empty });
+    var c = T.ui.columns;
     return el("table", null, [
       el("thead", null, [
         el("tr", null, [
-          el("th", { text: "Computer" }),
-          el("th", { class: "n", text: "Finished" }),
-          el("th", { class: "n", text: "Failed" }),
-          el("th", { class: "n", text: "Failure rate" }),
-          el("th", { text: "Usual making time" }),
+          el("th", { text: c.computer }),
+          el("th", { class: "n", text: c.finished }),
+          el("th", { class: "n", text: c.failed }),
+          el("th", { class: "n", text: c.failureRate }),
+          el("th", { text: c.pace }),
         ]),
       ]),
-      el("tbody", null, body),
+      el(
+        "tbody",
+        null,
+        rows.slice(0, 20).map(function (r) {
+          var rateText = el("span", { text: percent(r.failurePercent) });
+          if (r.failurePercent >= 20 && r.failed >= 3)
+            rateText.className = "warn";
+          return el("tr", null, [
+            el("td", { text: computer(r.computer) }),
+            el("td", { class: "n", text: num(r.finished) }),
+            el("td", { class: "n", text: num(r.failed) }),
+            el("td", { class: "n" }, [rateText]),
+            el("td", {
+              text: r.usualPace
+                ? value("pace", r.usualPace) + " " + T.values.paceUnit
+                : "–",
+            }),
+          ]);
+        }),
+      ),
+    ]);
+  }
+
+  function section(key) {
+    return el("h2", null, [
+      document.createTextNode(T.ui.sections[key]),
+      T.ui.sectionNotes[key]
+        ? el("small", { text: T.ui.sectionNotes[key] })
+        : null,
     ]);
   }
 
   function render(data) {
     W = Math.max(320, Math.round(main.clientWidth - 36));
-    var days = daysOf(data);
-    var ix = index(data);
-    var t = ix.total;
-    var at = function (day, name) {
-      return (ix.byDay[day] && ix.byDay[day][name]) || 0;
+    var h = data.headline;
+    var days = data.daily.map(function (d) {
+      return d.day;
+    });
+    var col = function (field) {
+      return data.daily.map(function (d) {
+        return d[field];
+      });
     };
-    var yesterday = days.length > 1 ? days[days.length - 2] : days[0];
-    var full = days.slice(0, -1);
-    var avgChecks = full.length
-      ? Math.round(
-          full.reduce(function (s, d) {
-            return s + at(d, "check");
-          }, 0) / full.length,
-        )
-      : 0;
-    var week = days.slice(-7).reduce(function (s, d) {
-      return s + at(d, "report.week");
-    }, 0);
-    var ended =
-      (t["songs.completed"] || 0) +
-      (t["songs.failed"] || 0) +
-      (t["songs.interrupted"] || 0);
-
     main.textContent = "";
+
+    main.appendChild(section("headline"));
     main.appendChild(
       el("div", { class: "tiles" }, [
         tile(
-          "In use yesterday",
-          nf.format(at(yesterday, "check")),
-          "copies that checked for updates",
+          "inUseYesterday",
+          num(h.inUseYesterday.value),
+          shortDay(h.inUseYesterday.day),
         ),
         tile(
-          "In use, daily average",
-          nf.format(avgChecks),
-          "over the full days of this period",
+          "inUseAverage",
+          num(h.inUseAverage.value),
+          data.period.fullDays
+            ? span(h.inUseAverage.from, h.inUseAverage.to)
+            : T.ui.empty,
+        ),
+        tile("inUseThisWeek", num(h.inUseThisWeek.value), T.ui.weekSoFar),
+        tile(
+          "inUseLastWeek",
+          num(h.inUseLastWeek.value),
+          span(h.inUseLastWeek.from, h.inUseLastWeek.to),
+        ),
+        tile("inUseThisMonth", num(h.inUseThisMonth.value), T.ui.monthSoFar),
+        tile(
+          "inUseLastMonth",
+          num(h.inUseLastMonth.value),
+          span(h.inUseLastMonth.from, h.inUseLastMonth.to),
         ),
         tile(
-          "Sharing yesterday",
-          nf.format(at(yesterday, "report")),
-          "copies that sent usage statistics",
-        ),
-        tile("Used this week", nf.format(week), "sharing copies, last 7 days"),
-        tile(
-          "New installs",
-          nf.format(t["report.new"] || 0),
-          "sharing copies, this period",
+          "newInstalls",
+          num(h.newInstalls.value),
+          span(h.newInstalls.from, h.newInstalls.to),
         ),
         tile(
-          "Songs made",
-          nf.format(t["songs.completed"] || 0),
-          ended
-            ? pct(t["songs.completed"] || 0, ended) +
-                " of songs that ended finished"
-            : "this period",
+          "sharingYesterday",
+          num(h.sharingYesterday.value),
+          h.sharingYesterday.percentOfInUse === null
+            ? shortDay(h.sharingYesterday.day)
+            : percent(h.sharingYesterday.percentOfInUse) + " " + T.ui.ofInUse,
+        ),
+        tile(
+          "songsFinished",
+          num(h.songsFinished.value),
+          span(h.songsFinished.from, h.songsFinished.to),
+        ),
+        tile(
+          "successRate",
+          percent(h.successRate.value),
+          num(h.successRate.finished) +
+            " / " +
+            num(h.successRate.finished + h.successRate.failed) +
+            " " +
+            T.ui.songs,
         ),
       ]),
     );
 
-    main.appendChild(el("h2", { text: "Over time" }));
+    main.appendChild(section("overTime"));
+    var s = T.ui.series;
     main.appendChild(
       el("div", { class: "grid" }, [
         card(
-          "Copies in use each day",
-          "Update checks from every Aulo, and reports from the copies that share statistics.",
-          lineChart(days, [
-            {
-              name: "In use",
-              values: days.map(function (d) {
-                return at(d, "check");
-              }),
-            },
-            {
-              name: "Sharing",
-              values: days.map(function (d) {
-                return at(d, "report");
-              }),
-            },
-          ]),
+          "inUseDaily",
+          lineChart(
+            days,
+            [
+              { name: s.inUse, values: col("inUse") },
+              { name: s.sharing, values: col("sharing") },
+            ],
+            [{ name: s.newInstalls, values: col("newInstalls") }],
+          ),
           true,
         ),
         card(
-          "Songs each day",
-          "Songs that finished or failed, from sharing copies.",
+          "songsDaily",
           stackedBars(days, [
-            {
-              name: "Finished",
-              values: days.map(function (d) {
-                return at(d, "songs.completed");
-              }),
-            },
-            {
-              name: "Failed",
-              values: days.map(function (d) {
-                return at(d, "songs.failed");
-              }),
-            },
+            { name: s.finished, values: col("songsFinished") },
+            { name: s.failed, values: col("songsFailed") },
           ]),
           true,
         ),
       ]),
     );
 
-    main.appendChild(
-      el("h2", null, [
-        document.createTextNode("Who uses Aulo"),
-        el("small", { text: "update checks this period" }),
-      ]),
-    );
+    var by = data.inUseBy;
+    main.appendChild(section("whoUses"));
     main.appendChild(
       el("div", { class: "grid" }, [
         card(
-          "Versions",
-          null,
-          bars(split(t, "check.version"), null, 8, function (v) {
+          "version",
+          bars(by.version.items, "perDay", function (v) {
             return "Aulo " + v;
           }),
         ),
+        card("country", bars(by.country.items, "perDay", country, 10)),
         card(
-          "Countries",
-          null,
-          bars(split(t, "check.country"), null, 10, country),
+          "platform",
+          bars(by.platform.items, "perDay", function (k) {
+            return value("platform", k);
+          }),
         ),
         card(
-          "Mac or Windows",
-          null,
-          bars(split(t, "check.platform"), "platform"),
-        ),
-        card(
-          "Update channel",
-          null,
-          bars(split(t, "check.channel"), null, 4, function (c) {
-            return c === "beta" ? "Get new versions early" : "Regular";
+          "channel",
+          bars(by.channel.items, "perDay", function (k) {
+            return value("channel", k);
           }),
         ),
       ]),
     );
 
-    main.appendChild(
-      el("h2", null, [
-        document.createTextNode("Their computers"),
-        el("small", { text: "daily reports this period" }),
-      ]),
-    );
+    var sb = data.sharingBy;
+    main.appendChild(section("computers"));
     main.appendChild(
       el("div", { class: "grid" }, [
+        card("hardware", bars(sb.hardware.items, "perDay", computer, 10)),
         card(
-          "Computers",
-          "The Mac’s chip or the PC’s graphics card.",
-          bars(split(t, "report.hardware"), null, 10, function (k) {
+          "memory",
+          bars(sb.memory.items, "perDay", function (k) {
             var p = k.split("|");
-            return p[1] + " · " + label("platform", p[0]);
+            return value("platform", p[0]) + " · " + p[1] + " GB";
           }),
         ),
         card(
-          "Memory",
-          "A Mac’s memory; a PC’s own memory.",
-          bars(split(t, "report.memory"), null, 8, function (k) {
-            var p = k.split("|");
-            return label("platform", p[0]) + " · " + p[1] + " GB";
-          }),
-        ),
-        card(
-          "Graphics card memory",
-          "Windows PCs.",
-          bars(split(t, "report.gpu_memory"), null, 8, function (k) {
+          "gpuMemory",
+          bars(sb.gpuMemory.items, "perDay", function (k) {
             return k + " GB";
           }),
         ),
-        card("System", null, bars(split(t, "report.os"), null, 8)),
-      ]),
-    );
-
-    main.appendChild(
-      el("h2", null, [
-        document.createTextNode("Getting started"),
-        el("small", { text: "daily reports this period" }),
-      ]),
-    );
-    main.appendChild(
-      el("div", { class: "grid" }, [
         card(
-          "Can this computer make songs?",
-          "What Aulo decided about the computer.",
-          bars(split(t, "report.plan"), "plan"),
-        ),
-        card(
-          "What creating waits on",
-          null,
-          bars(split(t, "report.can_create"), "can_create"),
-        ),
-        card("Music models", null, bars(split(t, "report.models"), "models")),
-        card(
-          "Install updates automatically",
-          null,
-          bars(split(t, "report.auto_update"), null, 2, function (k) {
-            return k === "on" ? "On" : "Off";
+          "os",
+          bars(sb.os.items, "perDay", function (k) {
+            return k === "other" ? T.ui.other : k;
           }),
         ),
       ]),
     );
 
-    main.appendChild(
-      el("h2", null, [
-        document.createTextNode("Songs"),
-        el("small", { text: "sharing copies this period" }),
-      ]),
-    );
-    var exports = [];
-    Object.keys(t).forEach(function (name) {
-      if (name.indexOf("count.") === 0) exports.push([name.slice(6), t[name]]);
-    });
-    exports.sort(function (a, b) {
-      return b[1] - a[1];
-    });
+    main.appendChild(section("gettingStarted"));
     main.appendChild(
       el("div", { class: "grid" }, [
         card(
-          "Songs by computer",
-          "Failure rates of 20% or more (with at least 3 failures) are marked.",
-          hardwareTable(t),
-          true,
+          "plan",
+          bars(sb.plan.items, "perDay", function (k) {
+            return value("plan", k);
+          }),
         ),
         card(
-          "Why songs failed",
-          "The reason Aulo recorded.",
-          bars(split(t, "songs.failure"), "failure", 8),
+          "canCreate",
+          bars(sb.canCreate.items, "perDay", function (k) {
+            return value("canCreate", k);
+          }),
         ),
         card(
-          "Song length",
-          "Finished songs.",
+          "models",
+          bars(sb.models.items, "perDay", function (k) {
+            return value("models", k);
+          }),
+        ),
+        card(
+          "autoUpdate",
+          bars(sb.autoUpdate.items, "perDay", function (k) {
+            return value("autoUpdate", k);
+          }),
+        ),
+      ]),
+    );
+
+    main.appendChild(section("installs"));
+    main.appendChild(
+      el("div", { class: "grid" }, [
+        card(
+          "newByPlatform",
+          bars(data.newInstallsBy.platform.items, "count", function (k) {
+            return value("platform", k);
+          }),
+        ),
+        card(
+          "newByCountry",
+          bars(data.newInstallsBy.country.items, "count", country, 10),
+        ),
+      ]),
+    );
+
+    var songs = data.songs;
+    main.appendChild(section("songs"));
+    main.appendChild(
+      el("div", { class: "grid" }, [
+        card("byComputer", songsTable(songs.byComputer), true),
+        card(
+          "failures",
+          bars(songs.failures.items, "count", function (k) {
+            return value("failure", k);
+          }),
+        ),
+        card(
+          "minutes",
           bars(
-            split(t, "songs.minutes").sort(function (a, b) {
-              return Number(a[0]) - Number(b[0]);
+            songs.minutes.items.slice().sort(function (a, b) {
+              return Number(a.key) - Number(b.key);
             }),
-            "minutes",
+            "count",
+            function (k) {
+              return value("minutes", k);
+            },
             6,
           ),
         ),
-        card("Downloads, videos and shares", null, bars(exports, "count", 8)),
         card(
-          "Instrumental",
-          null,
+          "actions",
+          bars(data.actions.items, "count", function (k) {
+            return value("count", k);
+          }),
+        ),
+        card(
+          "instrumentalShare",
           bars(
             [
-              ["Instrumental", t["songs.instrumental"] || 0],
-              [
-                "With vocals",
-                Math.max(
-                  0,
-                  (t["songs.completed"] || 0) - (t["songs.instrumental"] || 0),
-                ),
-              ],
-            ].filter(function (e) {
-              return e[1] > 0;
-            }),
-            null,
-            2,
+              { key: "i", count: songs.instrumental },
+              {
+                key: "v",
+                count: Math.max(0, songs.finished - songs.instrumental),
+              },
+            ]
+              .filter(function (i) {
+                return i.count > 0;
+              })
+              .map(function (i) {
+                i.percent = songs.finished
+                  ? Math.round((i.count / songs.finished) * 1000) / 10
+                  : null;
+                return i;
+              }),
+            "count",
+            function (k) {
+              return k === "i" ? T.ui.instrumental : T.ui.withVocals;
+            },
           ),
         ),
       ]),
+    );
+
+    main.appendChild(
+      el("p", {
+        class: "foot",
+        text:
+          T.defs.copy +
+          " " +
+          T.ui.olderVersions +
+          " " +
+          num(data.olderVersionChecks) +
+          ".",
+      }),
     );
   }
 
   var shown = null;
+  var days = 30;
   var resizing = null;
   window.addEventListener("resize", function () {
     clearTimeout(resizing);
@@ -866,14 +793,36 @@ function main() {
   var buttons = Array.prototype.slice.call(
     document.querySelectorAll(".periods button"),
   );
-  function load(days) {
+  var langButton = document.getElementById("lang");
+  var exportLink = document.getElementById("export");
+
+  /** The words outside the numbers: title, intro, buttons. */
+  function chrome() {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.getElementById("title").textContent = T.ui.title;
+    document.getElementById("intro").textContent = T.ui.intro;
+    document
+      .querySelector(".periods")
+      .setAttribute("aria-label", T.ui.periodLabel);
     buttons.forEach(function (b) {
+      b.textContent = T.ui.periods[b.dataset.days];
       b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days));
     });
-    fetch("/api/counts?days=" + days, { credentials: "same-origin" })
+    langButton.textContent = T.ui.lang;
+    exportLink.textContent = T.ui.exportJson;
+    exportLink.setAttribute(
+      "href",
+      "/api/summary?days=" + days + "&download=1",
+    );
+  }
+
+  function load() {
+    chrome();
+    if (!shown)
+      main.replaceChildren(el("p", { class: "status", text: T.ui.loading }));
+    fetch("/api/summary?days=" + days, { credentials: "same-origin" })
       .then(function (r) {
-        if (!r.ok)
-          throw new Error("The numbers couldn’t be loaded (" + r.status + ").");
+        if (!r.ok) throw new Error(T.ui.failed + " (" + r.status + ").");
         return r.json();
       })
       .then(function (data) {
@@ -887,12 +836,26 @@ function main() {
   }
   buttons.forEach(function (b) {
     b.addEventListener("click", function () {
-      load(Number(b.dataset.days));
+      days = Number(b.dataset.days);
+      load();
     });
   });
-  load(30);
+  langButton.addEventListener("click", function () {
+    lang = lang === "zh" ? "en" : "zh";
+    T = TEXT[lang];
+    nf = new Intl.NumberFormat(lang === "zh" ? "zh-CN" : "en");
+    setRegions();
+    try {
+      localStorage.setItem(KEY, lang);
+    } catch (e) {
+      /* The choice lasts only while the page is open. */
+    }
+    chrome();
+    if (shown) render(shown);
+  });
+  load();
 }
 
-export const APP = "(" + main.toString() + ")();\n";
+export const APP = "(" + main.toString() + ")(" + JSON.stringify(TEXT) + ");\n";
 /** For tests. */
 export { main };

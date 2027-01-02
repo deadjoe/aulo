@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { forgetKeys, signedIn, teamOrigin } from "../src/access.js";
-import { counts, handle, since } from "../src/index.js";
+import { handle, rows } from "../src/index.js";
+import { since } from "../src/summary.js";
 import { APP } from "../src/app.js";
 
 const TEAM = "https://aulo.cloudflareaccess.com";
@@ -127,13 +128,21 @@ test("without sign-in every path is refused; signed in, the page, script and num
       assert.match(sql, /^SELECT day, name, n FROM counts WHERE day >= \?1/);
       return {
         bind: (from) => ({
-          all: async () => ({ results: [{ day: from, name: "check", n: 3 }] }),
+          all: async () => ({
+            results: [{ day: since(30), name: "copies.new", n: 3 }],
+          }),
         }),
       };
     },
   };
   const env = { ...ENV, STATS: db };
-  for (const path of ["/", "/app.js", "/api/counts?days=30", "/nope"]) {
+  for (const path of [
+    "/",
+    "/app.js",
+    "/api/summary?days=30",
+    "/api/counts?days=30",
+    "/nope",
+  ]) {
     assert.equal((await handle(request(path), env, certs)).status, 403);
   }
   const jwt = await token(good());
@@ -145,14 +154,28 @@ test("without sign-in every path is refused; signed in, the page, script and num
   );
   assert.match(await page.text(), /<script src="\/app.js">/);
   assert.equal((await handle(request("/app.js", jwt), env, certs)).status, 200);
-  const api = await handle(request("/api/counts?days=30", jwt), env, certs);
+  const api = await handle(request("/api/summary?days=30", jwt), env, certs);
   const body = await api.json();
-  assert.equal(body.days, 30);
-  assert.deepEqual(body.rows, [[since(30), "check", 3]]);
-  assert.equal(
-    (await handle(request("/api/counts?days=12", jwt), env, certs)).status,
-    400,
+  assert.equal(body.period.days, 30);
+  assert.equal(body.headline.newInstalls.value, 3);
+  assert.equal(body.definitions.newInstalls.zh.length > 0, true);
+  assert.equal(api.headers.get("content-disposition"), null);
+  const file = await handle(
+    request("/api/summary?days=7&download=1", jwt),
+    env,
+    certs,
   );
+  assert.match(
+    file.headers.get("content-disposition"),
+    /^attachment; filename="aulo-usage-\d{4}-\d{2}-\d{2}-7d.json"$/,
+  );
+  const raw = await (
+    await handle(request("/api/counts?days=30", jwt), env, certs)
+  ).json();
+  assert.deepEqual(raw.rows, [[since(30), "copies.new", 3]]);
+  for (const path of ["/api/summary?days=12", "/api/counts?days=x"]) {
+    assert.equal((await handle(request(path, jwt), env, certs)).status, 400);
+  }
   const post = await handle(
     new Request("https://stats.aulo.studio/", { method: "POST" }),
     env,
@@ -165,18 +188,20 @@ test("a period of N days ends today", async () => {
   const now = Date.parse("2027-01-31T10:00:00Z");
   assert.equal(since(1, now), "2027-01-31");
   assert.equal(since(30, now), "2027-01-02");
+  assert.equal(since(7, now), "2027-01-25");
   const db = {
-    prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }),
+    prepare: () => ({
+      bind: (from) => ({
+        all: async () => ({ results: [{ day: from, name: "check", n: 1 }] }),
+      }),
+    }),
   };
-  const out = await counts(db, 7, now);
-  assert.deepEqual(out, {
-    days: 7,
-    from: "2027-01-25",
-    today: "2027-01-31",
-    rows: [],
-  });
+  assert.deepEqual(await rows(db, "2027-01-25"), [["2027-01-25", "check", 1]]);
 });
 
 test("the page script parses on its own", () => {
   assert.doesNotThrow(() => new Function(APP));
+  // It carries the page's words in both languages.
+  assert.match(APP, /昨天在用/);
+  assert.match(APP, /In use yesterday/);
 });
