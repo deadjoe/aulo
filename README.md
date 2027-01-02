@@ -17,11 +17,14 @@ Implemented:
 - Workspaces (with Save to when creating, archiving and renaming) and playlists; multi-select with batch Add to playlist, Add to queue, Move to workspace and Move to Trash, with shortcuts; search, filters, sorting, and List, Waveform and Grid layouts.
 - A library grouped by day with covers drawn from each song's style (also written, with the title, into downloaded and shared MP3, M4A and FLAC files) and likes; song details with lyrics; a song menu with Create another version, Reuse settings, Rename, Download, Show in Finder, Add to queue, and Move to Trash; and a bottom player.
 - The engine is chosen from the hardware: the GGUF engine on every supported Mac and Windows PC; Macs with less than 16 GB, NVIDIA cards older than the RTX 20 series, and drivers too old for the engine are told so during setup. Each computer downloads only its engine's set of models, and never keeps two.
-- Settings (⌘,): notifications when a song is ready, whether Aulo stays ready between songs or frees its memory, storage use with Empty Trash and an optional 30-day automatic empty, the music models (check, download, remove), a placeholder for connecting the user's existing AI assistant, and a problem report that leaves out everything the person wrote.
+- Download as M4A (macOS), MP3, WAV or FLAC, and song videos (MP4 in three shapes, with the cover and, if chosen, the lyrics in time with the singing), all made inside Aulo.
+- Automatic updates from aulo.studio, signed and offered through a stable and a beta channel ([docs/RELEASING.md](docs/RELEASING.md)); on Windows an update leaves out the gigabyte of engine files that rarely change.
+- Anonymous usage statistics: every copy's daily update check is counted, and a daily report of rough computer sizes and song outcomes is sent while Share usage statistics is on (the default, shown on setup's first page). No text, address or identifier is kept ([docs/STATS.md](docs/STATS.md)).
+- Settings (⌘,): notifications when a song is ready, lyrics in videos, whether Aulo stays ready between songs or frees its memory, storage use with Empty Trash and an optional 30-day automatic empty, the music models (check, download, remove), a placeholder for connecting the user's existing AI assistant, updates, usage statistics with what is sent, and a problem report that leaves out everything the person wrote.
 
-Installers: `package-macos.yml` builds the DMG and `package-windows.yml` the NSIS installer (silently installed, probed and uninstalled on the runner), on a pushed `v*` tag or a manual run. The Windows installer is tested on an RTX 2070 8 GB PC.
+Installers: `package-macos.yml` builds the DMG and `package-windows.yml` the NSIS installer (silently installed, probed and uninstalled on the runner), on a pushed `v*` tag or a manual run; a tag also publishes them and their update packages. Releases and updates are tested on an M1 Max and on an RTX 2070 8 GB PC.
 
-Not implemented: cover/edit integration, agent connection, signed installers, or update notices and automatic updates. See the [engine integration boundary](docs/ENGINE.md).
+Not implemented: cover/edit integration, agent connection, or signed installers. See the [engine integration boundary](docs/ENGINE.md).
 
 ## Development
 
@@ -89,7 +92,7 @@ Aulo owns the desktop experience, packaging, maintenance, and integration layer.
 
 Users should not need to understand inference backends, Python environments, GPU parameters, or model file formats. Existing capabilities do not all need visible controls.
 
-Songs live in `<app-data>/library/<id>/`, each with an `aulo.json` record next to the engine's own artifacts. Unsent text in the create panel is remembered per app profile. Leaving onboarding only records that the workspace was explored, not that setup succeeded. Ideas saved by the 0.1 draft workspace remain in that profile's local storage but are no longer shown.
+Songs live in `<app-data>/library/<id>/`, each with an `aulo.json` record next to the engine's own artifacts. Unsent text in the create panel is remembered per app profile. Leaving onboarding only records that the workspace was explored, not that setup succeeded.
 
 All repository documentation, comments, commit messages, and pull-request text must be in English.
 
