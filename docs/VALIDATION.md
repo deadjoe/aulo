@@ -1,5 +1,12 @@
 # Validation record
 
+## One-piece long songs on 8 GB graphics cards (GROOVE 1.0.26) — 2027-01-02
+
+- On an 8 GB graphics card GROOVE caps yue2.cpp's context at 12 288 tokens, and yue2.cpp rendered the acoustic stage in chunks that size allows, joined as they were: the join fell about three minutes into a song and could be heard there (GROOVE issue #36). GROOVE 1.0.26 pins yue2.cpp `dda3571-g3`, whose patch 0004 adds `--acoustic-max-seq`: after the semantic stage, which needs two cache sets under guidance, the acoustic stage grows one set to twice the cap (24 576 at most) in the same memory, and renders the song in one chunk as on a large card. GROOVE passes the flag itself whenever it caps the context, so Aulo's bridge is unchanged.
+- GROOVE's checks (in its own repository): on CPU with the Q8_0 model, a capped run with the patch is byte-identical to an uncapped run, both generating and replaying; CI builds the three platform packages.
+- Nothing else in the engine changes: GROOVE 1.0.26's other changes are in its web UI. Both platforms take yue2.cpp's packages from GROOVE 1.0.26 (macOS `c150076b…`, Windows `cbcae73c…`).
+- Not tried yet: a long song on the RTX 2070 (8 GB), which is the case this fixes.
+
 ## Lyrics in videos on Windows; no PyTorch on either platform (GROOVE 1.0.25) — 2026-12-31
 
 - GROOVE 1.0.25 times lyric lines in yue2.cpp (`yue-attend`, its patch 0003 to the pinned yue2.cpp, now `dda3571-g2`) instead of PyTorch. PyTorch was in the macOS engine only for that pass, so both engines now leave out torch, transformers, safetensors, huggingface-hub, tokenizers, sympy, networkx and gguf: the macOS lock goes from 46 packages to 12, the same twelve as Windows. The engine-audit advisory for transformers 5.24.1 no longer applies and its entry is removed from `scripts/engine-locks/audit-ignore.txt` (now empty).

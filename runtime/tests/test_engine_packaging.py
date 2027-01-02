@@ -22,7 +22,7 @@ class PackagingTests(unittest.TestCase):
                     "yue2_groove/lyric_timing.py", "yue2_groove/examples/melody.abc",
                     "yue2_groove/vendor/instrumental/LICENSE",
                     "yue2_groove/vendor/instrumental/abc_tools.py",
-                    "yue2_groove-1.0.25.dist-info/licenses/LICENSE"]
+                    "yue2_groove-1.0.26.dist-info/licenses/LICENSE"]
             remove = ["numpy/_core/include/numpy/ndarrayobject.h", "numpy/__init__.pyi",
                       "numpy/tests/test_ctypeslib.py",
                       "yue2_groove/webui/layout.py", "yue2_groove/static/abcjs-basic-min.js"]
