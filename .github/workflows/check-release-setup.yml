@@ -5,7 +5,9 @@ name: Check release setup
 # reads and removes one file in aulo-releases, download.aulo.studio serves it, the
 # Workers token reaches the account, the aulo.studio zone, Workers KV and Workers, and
 # the private updater key signs a file that the public key in tauri.conf.json accepts.
-# The protection job checks the zone rules docs/RELEASING.md lists, from outside.
+# It also checks what the stats page needs (docs/STATS.md): D1 for the token, and the
+# Cloudflare Access team and application the repository variables name. The protection
+# job checks the zone rules docs/RELEASING.md lists, from outside.
 on:
   workflow_dispatch:
 
@@ -52,10 +54,28 @@ jobs:
           else echo "::error::zone aulo.studio: $(echo "$zone" | jq -c '{errors, result: [.result[]? | {name, status}]}')"; fail=1; fi
           check "Workers KV can be listed" "accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces" '.success'
           check "Workers scripts can be listed" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" '.success'
+          check "D1 databases can be listed (usage statistics)" "accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database" '.success'
           # Trimmed on purpose: this token must not be able to change R2 buckets.
           if api "accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets" | jq -e '.success' > /dev/null; then
             echo "::warning::the Workers token can also read R2 buckets (not needed)"
           else echo "ok: the Workers token has no R2 access"; fi
+          exit $fail
+      - name: Cloudflare Access is set for the stats page
+        env:
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+        run: |
+          fail=0
+          team=${ACCESS_TEAM_DOMAIN#https://}; team=${team%/}
+          if [[ "$team" =~ ^[a-z0-9-]+\.cloudflareaccess\.com$ ]]; then echo "ok: ACCESS_TEAM_DOMAIN is $team"
+          else echo "::error::ACCESS_TEAM_DOMAIN is not <team>.cloudflareaccess.com (length ${#ACCESS_TEAM_DOMAIN})"; fail=1; fi
+          if [[ "$ACCESS_AUD" =~ ^[0-9a-f]{64}$ ]]; then echo "ok: ACCESS_AUD is 64 hex digits"
+          else echo "::error::ACCESS_AUD is not the 64 hex digits of an Application Audience tag (length ${#ACCESS_AUD})"; fail=1; fi
+          if [ $fail = 0 ]; then
+            if curl -sS "https://$team/cdn-cgi/access/certs" | jq -e '(.keys | length) > 0' > /dev/null; then
+              echo "ok: the Access team publishes its signing keys"
+            else echo "::error::https://$team/cdn-cgi/access/certs has no keys: is the team name right?"; fail=1; fi
+          fi
           exit $fail
       - name: The R2 token writes, reads and removes a file in aulo-releases only
         run: |
@@ -136,6 +156,12 @@ jobs:
           expect "a check with nothing newer" 204 "$u/v1/check/darwin/aarch64/999.0.0?channel=stable&bucket=1"
           expect "another path on updates (WAF custom rule)" 403 "$u/not-aulo"
           expect "a POST on updates (WAF custom rule)" 403 -X POST "$u/health"
+          # Usage reports reach the Worker: 400 for an empty report (405 before the
+          # Worker that takes them is deployed). 403 would be the zone's rule.
+          got=$(code -X POST -H 'content-type: application/json' --data '{}' "$u/v1/report")
+          if [ "$got" = 400 ] || [ "$got" = 405 ]; then echo "ok: a usage report reaches the Worker ($got)"
+          else echo "::error::a usage report: got $got, wanted 400 (docs/STATS.md, WAF custom rule)"; problems=$((problems+1)); fi
+          expect "a GET on the report address (WAF custom rule)" 403 "$u/v1/report"
           expect "another path on download (WAF custom rule)" 403 "$d/not-aulo"
           expect "a PUT on download (WAF custom rule)" 403 -X PUT "$d/releases/x"
           # Aulo's own downloads reach R2 (404: no such release), whatever other rules the zone has.
@@ -152,4 +178,10 @@ jobs:
           else echo "::error::40 quick checks from one address were not rate limited"; problems=$((problems+1)); fi
           sleep 15
           expect "a check after the rate limit ends" 204 "$u/v1/check/darwin/aarch64/999.0.0?bucket=1"
+          limited=0
+          for i in $(seq 1 40); do
+            [ "$(code -X POST -H 'content-type: application/json' --data '{}' "$u/v1/report")" = 429 ] && limited=$((limited+1))
+          done
+          if [ "$limited" -gt 0 ]; then echo "ok: rate limiting covers reports ($limited of 40 quick reports stopped)"
+          else echo "::error::40 quick reports from one address were not rate limited (path should start with /v1/)"; problems=$((problems+1)); fi
           exit $problems
