@@ -5,6 +5,7 @@ name: Check release setup
 # reads and removes one file in aulo-releases, download.aulo.studio serves it, the
 # Workers token reaches the account, the aulo.studio zone, Workers KV and Workers, and
 # the private updater key signs a file that the public key in tauri.conf.json accepts.
+# The protection job checks the zone rules docs/RELEASING.md lists, from outside.
 on:
   workflow_dispatch:
 
@@ -78,6 +79,11 @@ jobs:
           cmp check.txt served.txt
           echo "ok: https://download.aulo.studio serves the file"
           curl -sSI "https://download.aulo.studio/$key" | grep -iE '^(http|server|cf-cache-status)' || true
+          # The second request comes from Cloudflare's cache when the Aulo downloads cache
+          # rule is in place (a .txt file is not cached by default).
+          if curl -sSI "https://download.aulo.studio/$key" | grep -qi '^cf-cache-status: HIT'; then
+            echo "ok: the cache rule serves downloads from Cloudflare's cache"
+          else echo "::warning::download.aulo.studio did not come from the cache (cache rule)"; fi
           if curl -fsS --tls-max 1.1 "https://download.aulo.studio/$key" -o /dev/null 2>/dev/null; then
             echo "::warning::download.aulo.studio still accepts TLS 1.1"
           else echo "ok: TLS 1.1 is refused"; fi
@@ -105,3 +111,38 @@ jobs:
           base64 -d signed.txt.sig > signed.txt.minisig
           minisign -V -p aulo.pub -m signed.txt -x signed.txt.minisig
           echo "ok: key id $(sed -n 1p aulo.pub | awk '{print $NF}')"
+
+  protection:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Aulo's requests get through; anything else is stopped by the zone rules
+        run: |
+          problems=0
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          expect() { # what, wanted code, curl arguments...
+            local what=$1 wanted=$2; shift 2
+            local got; got=$(code "$@")
+            if [ "$got" = "$wanted" ]; then echo "ok: $what ($got)"
+            else echo "::error::$what: got $got, wanted $wanted"; problems=$((problems+1)); fi
+          }
+          u=https://updates.aulo.studio
+          d=https://download.aulo.studio
+          # Challenges (Bot Fight Mode, Under Attack) would stop Aulo, which is not a browser.
+          if curl -sI -A "tauri-updater" "$u/health" | grep -qi '^cf-mitigated'; then
+            echo "::error::updates.aulo.studio challenges non-browser clients"; problems=$((problems+1))
+          else echo "ok: no challenge for a non-browser client"; fi
+          expect "health" 200 "$u/health"
+          expect "a check with nothing newer" 204 "$u/v1/check/darwin/aarch64/999.0.0?channel=stable&bucket=1"
+          expect "a scanner path on updates (WAF custom rule)" 403 "$u/wp-login.php"
+          expect "a POST on updates (WAF custom rule)" 403 -X POST "$u/health"
+          expect "a scanner path on download (WAF custom rule)" 403 "$d/.env"
+          expect "a PUT on download (WAF custom rule)" 403 -X PUT "$d/releases/x"
+          limited=0
+          for i in $(seq 1 40); do
+            [ "$(code "$u/v1/check/darwin/aarch64/999.0.0?bucket=1")" = 429 ] && limited=$((limited+1))
+          done
+          if [ "$limited" -gt 0 ]; then echo "ok: rate limiting rule ($limited of 40 quick checks stopped)"
+          else echo "::error::40 quick checks from one address were not rate limited"; problems=$((problems+1)); fi
+          sleep 15
+          expect "a check after the rate limit ends" 204 "$u/v1/check/darwin/aarch64/999.0.0?bucket=1"
+          exit $problems
