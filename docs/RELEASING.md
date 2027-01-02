@@ -58,7 +58,7 @@ Both hostnames sit behind Cloudflare, whose DDoS protection is always on. What e
     ```
 
   - Security › WAF › Rate limiting rules, _Aulo update checks_: URI Path starts with `/v1/check/`, counted per IP, more than 20 requests in 10 seconds, Block for 10 seconds. One Aulo checks once a day.
-  - Caching › Cache Rules, _Aulo downloads_: hostname equals `download.aulo.studio`, Eligible for cache, Edge TTL from the origin's Cache-Control. Packages never change under a name (`releases.py` uploads them as immutable), so repeated downloads come from Cloudflare's cache instead of R2. Files over 512 MB are not cached on the Free plan.
+  - Caching › Cache Rules, _Aulo downloads_: hostname equals `download.aulo.studio`, Eligible for cache, Edge TTL "use cache-control header if present, cache with the default TTL if not". Packages never change under a name (`releases.py` uploads them as immutable), so repeated downloads come from Cloudflare's cache instead of R2. Files over 512 MB are not cached on the Free plan.
   - **Leave Bot Fight Mode off** (Security › Bots), and don't use _I'm Under Attack_ or challenges on these hostnames. Aulo is not a browser: a challenge would stop its update checks and downloads, and on the Free plan Bot Fight Mode cannot be switched off for one hostname. Blocking AI crawlers is fine.
 - **Billing:** a usage or billing notification (Notifications) warns by email before costs grow. A Workers spending limit would also stop the account's other Workers, so an alert is preferred.
 
