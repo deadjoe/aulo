@@ -147,3 +147,40 @@ test("anything else is not found, and only reads are allowed", async () => {
   );
   assert.equal(health.status, 200);
 });
+
+test("odd or escaped paths are not found, without an error", async () => {
+  for (const path of [
+    "/v1/check/darwin/aarch64/%E0%A4%A",
+    "/v1/check/darwin/aarch64/0.9.8%00",
+    `/v1/check/darwin/aarch64/${"9".repeat(100)}`,
+    "/v1/check/../../etc/passwd",
+  ]) {
+    assert.equal((await ask({}, path)).status, 404, path);
+  }
+});
+
+test("a flood of checks reads each key from KV about once a minute", async () => {
+  const entries = {
+    "channel/stable": { version: "0.9.9", rollout: 100 },
+    "channel/beta": { version: "0.9.10", rollout: 0 },
+    ...release("0.9.9"),
+  };
+  let reads = 0;
+  const counted = {
+    async get(key) {
+      reads++;
+      return key in entries ? JSON.stringify(entries[key]) : null;
+    },
+  };
+  for (let i = 0; i < 1000; i++) {
+    const response = await handle(
+      new Request(
+        `https://updates.aulo.studio/v1/check/darwin/aarch64/0.9.8?channel=beta&bucket=${i % 100}`,
+      ),
+      { RELEASES: counted },
+    );
+    assert.equal(response.status, 200);
+  }
+  // channel/stable, channel/beta, release/0.9.9 and its macOS package.
+  assert.equal(reads, 4);
+});
