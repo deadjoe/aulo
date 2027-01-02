@@ -63,7 +63,7 @@ jobs:
           key="setup-check/${GITHUB_RUN_ID}.txt"
           echo "aulo release setup check ${GITHUB_RUN_ID}" > check.txt
           aws s3api put-object --endpoint-url "$endpoint" --bucket aulo-releases --key "$key" \
-            --body check.txt --content-type text/plain --cache-control no-store > /dev/null
+            --body check.txt --content-type text/plain --cache-control "public, max-age=60" > /dev/null
           echo "ok: wrote $key"
           aws s3api get-object --endpoint-url "$endpoint" --bucket aulo-releases --key "$key" back.txt > /dev/null
           cmp check.txt back.txt
@@ -79,13 +79,9 @@ jobs:
           cmp check.txt served.txt
           echo "ok: https://download.aulo.studio serves the file"
           curl -sSI "https://download.aulo.studio/$key" | grep -iE '^(http|server|cf-cache-status)' || true
-          # The second request comes from Cloudflare's cache when the Aulo downloads cache
-          # rule is in place (a .txt file is not cached by default).
-          for i in 1 2 3; do
-            curl -sS -D - -o /dev/null "https://download.aulo.studio/$key" | grep -iE '^(cf-cache-status|cache-control|age|content-type|last-modified|etag)' | tr '\n' ' '
-            echo
-            sleep 2
-          done
+          # The file says it may be kept a minute. With the Aulo downloads cache rule in
+          # place, a later request comes from Cloudflare's cache (a .txt file is not cached
+          # by default).
           if curl -sS -D - -o /dev/null "https://download.aulo.studio/$key" | grep -qi '^cf-cache-status: HIT'; then
             echo "ok: the cache rule serves downloads from Cloudflare's cache"
           else echo "::warning::download.aulo.studio did not come from the cache (cache rule)"; fi
