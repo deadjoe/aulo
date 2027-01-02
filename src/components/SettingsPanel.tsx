@@ -599,7 +599,7 @@ function UpdatesRows({
       <Row title="Aulo" detail={detail || undefined}>
         {status.state === "ready" ? (
           <button
-            className="small"
+            className="primary small"
             disabled={asking}
             onClick={() =>
               run(restartToUpdate, "Aulo couldn’t install the update.")
@@ -610,7 +610,7 @@ function UpdatesRows({
         ) : status.state === "available" ||
           (status.state === "failed" && status.version) ? (
           <button
-            className="small"
+            className="primary small"
             disabled={working}
             onClick={() =>
               run(
