@@ -70,6 +70,8 @@ pub struct Settings {
     pub auto_update: bool,
     /// Get new versions before everyone else.
     pub beta_updates: bool,
+    /// Send a daily report of anonymous usage statistics (`usage`).
+    pub usage_stats: bool,
 }
 
 impl Default for Settings {
@@ -84,6 +86,7 @@ impl Default for Settings {
             lyrics_style: LyricsStyle::Focus,
             auto_update: true,
             beta_updates: false,
+            usage_stats: true,
         }
     }
 }
@@ -126,6 +129,7 @@ impl Saved {
         take(self, "lyricsStyle", &mut settings.lyrics_style);
         take(self, "autoUpdate", &mut settings.auto_update);
         take(self, "betaUpdates", &mut settings.beta_updates);
+        take(self, "usageStats", &mut settings.usage_stats);
         if !settings.valid() {
             settings.empty_trash_after_days = Settings::default().empty_trash_after_days;
         }
@@ -204,7 +208,11 @@ pub fn update_settings(app: tauri::AppHandle, settings: Settings) -> Result<Sett
     if !settings.valid() {
         return Err("That choice isn’t available.".into());
     }
+    let sharing = current(&app).usage_stats;
     change(&app.state::<SettingsStore>(), &base(&app)?, &settings)?;
+    if sharing != settings.usage_stats {
+        crate::usage::sharing_changed(&app);
+    }
     let songs = app.state::<crate::songs::SongService>();
     songs.apply_settings(&settings);
     songs.empty_expired_trash(&app);
@@ -269,6 +277,7 @@ mod tests {
             lyrics_style: LyricsStyle::Roll,
             auto_update: false,
             beta_updates: true,
+            usage_stats: false,
         };
         save(dir.path(), &chosen).unwrap();
         assert_eq!(load(dir.path()).unwrap(), chosen);
@@ -290,6 +299,7 @@ mod tests {
         // Updates install by themselves unless the person turned that off.
         assert!(partial.auto_update);
         assert!(!partial.beta_updates);
+        assert!(partial.usage_stats);
     }
 
     #[test]

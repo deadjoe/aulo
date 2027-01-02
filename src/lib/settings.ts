@@ -18,6 +18,8 @@ export interface Settings {
   autoUpdate: boolean;
   /** Get new versions before everyone else. */
   betaUpdates: boolean;
+  /** Send a daily report of anonymous usage statistics. */
+  usageStats: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lyricsStyle: "focus",
   autoUpdate: true,
   betaUpdates: false,
+  usageStats: true,
 };
 
 export interface StorageUsage {
@@ -57,6 +60,11 @@ export const engineMemory = () => invoke<EngineMemory>("engine_memory");
 export const releaseEngine = () => invoke<void>("release_engine");
 /** Aulo opens the save window; false when it was cancelled. */
 export const saveReport = () => invoke<boolean>("save_report");
+/** What Settings and setup say about the usage statistics. */
+export const USAGE_DETAIL =
+  "Once a day, Aulo sends anonymous counts: its version, the kind of computer in rough sizes, whether it can make songs, and how many songs worked or failed. Never your songs, lyrics, styles or titles, and nothing that tells who you are or which computer this is.";
+/** The usage report exactly as Aulo would send it now, as JSON. */
+export const usageReport = () => invoke<string>("usage_report");
 
 /** Songs Aulo deleted by itself (Trash emptied after the chosen days). */
 export function onSongsRemoved(handler: (ids: string[]) => void) {

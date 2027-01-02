@@ -1,0 +1,71 @@
+name: Stats page
+
+# Tests and deploys Aulo's usage statistics page (infra/stats) to stats.aulo.studio.
+# It reads the D1 database the update service writes (aulo-stats) and lets in only
+# people Cloudflare Access signed in for its application, named by the repository
+# variables ACCESS_TEAM_DOMAIN and ACCESS_AUD (docs/STATS.md).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [infra/stats/**, .github/workflows/stats-page.yml]
+  pull_request:
+    paths: [infra/stats/**]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stats-page
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    defaults:
+      run:
+        working-directory: infra/stats
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: infra/stats/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Build without deploying
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker"
+      - name: Deploy to stats.aulo.studio
+        # Only main is deployed, even when run by hand elsewhere.
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+        run: |
+          db=$(python3 ../../scripts/releases.py database)
+          [[ "$db" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::no D1 database id"; exit 1; }
+          [[ "$ACCESS_TEAM_DOMAIN" =~ ^(https://)?[a-z0-9-]+\.cloudflareaccess\.com/?$ ]] ||
+            echo "::warning::ACCESS_TEAM_DOMAIN is not set: the page refuses everyone (docs/STATS.md)"
+          [[ "$ACCESS_AUD" =~ ^[0-9a-f]{64}$ ]] ||
+            echo "::warning::ACCESS_AUD is not set: the page refuses everyone (docs/STATS.md)"
+          sed "s/D1_DATABASE_ID/$db/" wrangler.toml > wrangler.deploy.toml
+          npx wrangler deploy --config wrangler.deploy.toml \
+            --var "ACCESS_TEAM_DOMAIN:$ACCESS_TEAM_DOMAIN" --var "ACCESS_AUD:$ACCESS_AUD"
+      - name: The page is closed without Access
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          # Cloudflare Access answers first (a redirect to sign in); without it, the
+          # Worker itself refuses. Either way, nothing is shown.
+          for i in $(seq 1 18); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://stats.aulo.studio/api/counts?days=7)
+            [ "$code" != 000 ] && [ "$code" != 522 ] && [ "$code" != 530 ] && break
+            echo "waiting for stats.aulo.studio ($i)"; sleep 10
+          done
+          echo "stats.aulo.studio answered $code"
+          case "$code" in 302|401|403) echo "ok: closed without sign-in";; *) echo "::error::answered $code"; exit 1;; esac

@@ -1,5 +1,5 @@
-//! New versions of Aulo: looked for two minutes after Aulo opens and then once a day,
-//! downloaded in the background, and installed when Aulo quits or the person chooses
+//! New versions of Aulo: looked for at most once a day, two minutes after Aulo opens
+//! when the last look was a day ago or more, downloaded in the background, and installed when Aulo quits or the person chooses
 //! Restart now. Never while a song is being made, the models download or a video is
 //! being made.
 //!
@@ -23,7 +23,9 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 /// The update service. `{{…}}` is filled in by the updater.
 const ENDPOINT: &str =
     "https://updates.aulo.studio/v1/check/{{target}}/{{arch}}/{{current_version}}";
-/// The first look after Aulo opens, and how often it looks after that.
+/// The first look after Aulo opens, and how often it looks after that. Opening Aulo
+/// again within a day doesn't look again, so the update service hears from each
+/// computer about once a day (docs/RELEASING.md counts those looks).
 const FIRST_CHECK: Duration = Duration::from_secs(2 * 60);
 const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// After a look that failed (no connection, say), the next one comes sooner.
@@ -541,6 +543,16 @@ fn remove_packages(folder: &Path, keep: Option<&str>) {
     }
 }
 
+/// How long after opening Aulo to look first: a day after the last look that heard
+/// back, and never sooner than two minutes.
+fn first_look(checked_at: Option<u64>, now: u64) -> Duration {
+    // A look "in the future" means the clock was set back: look soon rather than wait.
+    let since = checked_at
+        .filter(|at| *at <= now)
+        .map_or(EVERY, |at| Duration::from_millis(now - at));
+    EVERY.saturating_sub(since).max(FIRST_CHECK)
+}
+
 /// Look now and then, in the background, while Aulo runs.
 pub fn start(app: &tauri::AppHandle) {
     if let Ok(folder) = folder(app) {
@@ -552,9 +564,25 @@ pub fn start(app: &tauri::AppHandle) {
             .set(app, |s| *s = UpdateStatus::new("off"));
         return;
     }
+    let first = folder(app).map_or(FIRST_CHECK, |folder| {
+        // A package downloaded earlier is looked at again soon, so Settings shows it.
+        let waiting = fs::read_dir(&folder).is_ok_and(|entries| {
+            entries.flatten().any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(|c: char| c.is_ascii_digit())
+            })
+        });
+        let checked = if waiting {
+            None
+        } else {
+            read_saved(&folder).checked_at
+        };
+        first_look(checked, now_ms())
+    });
     let handle = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(FIRST_CHECK);
+        std::thread::sleep(first);
         loop {
             let auto = crate::settings::current(&handle).auto_update;
             let ok = tauri::async_runtime::block_on(look(handle.clone(), auto));
@@ -629,6 +657,22 @@ fn install(app: &tauri::AppHandle, pending: Pending, reopen: bool) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_aulo_again_within_a_day_does_not_look_again() {
+        let hour = 3_600_000;
+        assert_eq!(first_look(None, 100 * hour), FIRST_CHECK);
+        assert_eq!(first_look(Some(0), 30 * hour), FIRST_CHECK);
+        assert_eq!(first_look(Some(0), 24 * hour), FIRST_CHECK);
+        assert_eq!(
+            first_look(Some(0), 10 * hour),
+            Duration::from_secs(14 * 3600)
+        );
+        // Just before the day is up: still two minutes, never sooner.
+        assert_eq!(first_look(Some(0), 24 * hour - 1000), FIRST_CHECK);
+        // A clock set back doesn't hold the look off.
+        assert_eq!(first_look(Some(50 * hour), 10 * hour), FIRST_CHECK);
+    }
 
     #[test]
     fn a_failure_says_what_went_wrong() {

@@ -72,15 +72,13 @@ pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
         },
         ("windows", "x86_64") => {
             let Some(memory) = h.gpu_memory_gi_b.map(marketed) else {
-                return Err("Aulo couldn’t find an NVIDIA graphics card. If this PC has one, update its driver, then check again.");
+                return Err(NO_CARD);
             };
             if too_old_for_the_engine(h) {
                 return Err(OLD_CARD);
             }
             if memory < 8 {
-                return Err(
-                    "Aulo needs an NVIDIA graphics card with at least 8 GB of memory to make music.",
-                );
+                return Err(SMALL_CARD);
             }
             if driver_too_old(h) {
                 return Err(OLD_DRIVER);
@@ -89,11 +87,17 @@ pub fn plan(h: &Hardware) -> Result<Plan, &'static str> {
                 context_cap: (memory <= 8).then_some(SMALL_CONTEXT),
             })
         }
-        ("macos", _) => Err("Aulo needs a Mac with Apple silicon to make music."),
-        _ => Err("Aulo makes music on Macs with Apple silicon and on Windows PCs with an NVIDIA graphics card."),
+        ("macos", _) => Err(INTEL_MAC),
+        _ => Err(OTHER_SYSTEM),
     }
 }
 
+const NO_CARD: &str = "Aulo couldn’t find an NVIDIA graphics card. If this PC has one, update its driver, then check again.";
+const SMALL_CARD: &str =
+    "Aulo needs an NVIDIA graphics card with at least 8 GB of memory to make music.";
+const INTEL_MAC: &str = "Aulo needs a Mac with Apple silicon to make music.";
+const OTHER_SYSTEM: &str =
+    "Aulo makes music on Macs with Apple silicon and on Windows PCs with an NVIDIA graphics card.";
 const SMALL_MAC: &str =
     "Aulo needs a Mac with Apple silicon and at least 16 GB of memory to make music.";
 const OLD_CARD: &str = "Aulo needs an NVIDIA GeForce RTX 20 series or newer graphics card to make music. This PC’s graphics card is too old for Aulo’s music engine.";
@@ -144,6 +148,20 @@ fn driver_too_old(h: &Hardware) -> bool {
 }
 
 /// Setup's heading for a reason `plan` gives, where the general one would mislead.
+/// A short name for why a computer can't make songs, for the usage statistics.
+pub fn blocker_code(reason: &str) -> &'static str {
+    match reason {
+        NO_CARD => "no_nvidia_card",
+        SMALL_CARD => "small_card",
+        OLD_CARD => "old_card",
+        OLD_DRIVER => "old_driver",
+        SMALL_MAC => "small_mac",
+        INTEL_MAC => "intel_mac",
+        OTHER_SYSTEM => "other_system",
+        _ => "other",
+    }
+}
+
 pub fn blocker_title(reason: &str) -> Option<&'static str> {
     match reason {
         OLD_CARD => Some("This graphics card is too old for Aulo"),

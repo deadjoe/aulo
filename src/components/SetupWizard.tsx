@@ -13,6 +13,12 @@ import {
 import { assessHardware, detectHardware, type Hardware } from "../lib/hardware";
 import { getModelStatus, desktopModelsAvailable } from "../lib/models";
 import { creationStatus, type CreationStatus } from "../lib/songs";
+import {
+  getSettings,
+  updateSettings,
+  USAGE_DETAIL,
+  type Settings,
+} from "../lib/settings";
 import { Brand } from "./Brand";
 import CoverArt from "./CoverArt";
 import ModelsPanel from "./ModelsPanel";
@@ -28,6 +34,44 @@ function graphicsLabel(hardware: Hardware | null) {
   if (hardware?.platform === "macos" && hardware.arch === "aarch64")
     return "Built into your Mac";
   return hardware ? "Not found" : null;
+}
+
+/** Setup says up front that Aulo shares anonymous counts, and lets the person say no. */
+function UsageChoice() {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  useEffect(() => {
+    if (!desktopModelsAvailable()) return;
+    let active = true;
+    getSettings().then(
+      (s) => active && setSettings(s),
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (!settings) return null;
+  const toggle = () => {
+    const next = { ...settings, usageStats: !settings.usageStats };
+    setSettings(next);
+    updateSettings(next).then(setSettings, () => setSettings(settings));
+  };
+  return (
+    <div className="welcome-usage">
+      <div>
+        <strong>Share usage statistics</strong>
+        <p>{USAGE_DETAIL} You can change this in Settings.</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={settings.usageStats}
+        aria-label="Share usage statistics"
+        className={settings.usageStats ? "switch on" : "switch"}
+        onClick={toggle}
+      />
+    </div>
+  );
 }
 
 export default function SetupWizard({
@@ -242,6 +286,7 @@ export default function SetupWizard({
                   </div>
                 </li>
               </ul>
+              <UsageChoice />
             </>
           )}
           {step === 1 && (

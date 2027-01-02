@@ -10,7 +10,11 @@
 //
 // A channel offers its version to the computers whose bucket is below `rollout`, so a
 // release can reach part of everyone first; rollout 0 stops offering it. The beta channel
-// also gets what stable offers, whichever is newer. Nothing is logged or stored per request.
+// also gets what stable offers, whichever is newer. Nothing is logged or stored per request:
+// checks and the daily usage reports (POST /v1/report) only add to counters per day in
+// D1 (src/stats.js).
+
+import { checkCounts, country, day, record, reportCounts } from "./stats.js";
 
 export const CHANNELS = ["stable", "beta"];
 export const PLATFORMS = ["darwin-aarch64", "windows-x86_64"];
@@ -117,8 +121,51 @@ export function question(url) {
   return { target, arch, current, channel, bucket };
 }
 
-export async function handle(request, env) {
+/** A check Aulo itself made: its updater's own name, a known platform, a version.
+ * Release checks, the deploy's own test and most probes don't count. */
+export function fromAulo(request, { target, arch, current }) {
+  return (
+    (request.headers.get("user-agent") ?? "").startsWith("tauri-plugin-updater/") &&
+    PLATFORMS.includes(`${target}-${arch}`) &&
+    parseVersion(current) !== null
+  );
+}
+
+/** The largest report accepted; a real one is about 1.5 KB. */
+export const REPORT_BYTES = 16 * 1024;
+
+/** Count in the background: the answer never waits for it, nor fails with it. */
+function count(env, ctx, counts) {
+  const work = record(env.STATS, day(), counts).catch(() => undefined);
+  if (ctx?.waitUntil) ctx.waitUntil(work);
+  return work;
+}
+
+async function report(request, env, ctx) {
+  const length = Number(request.headers.get("content-length") ?? NaN);
+  if (!(length > 0 && length <= REPORT_BYTES)) return json({ error: "too large" }, 413);
+  const text = await request.text();
+  if (text.length > REPORT_BYTES) return json({ error: "too large" }, 413);
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return json({ error: "not a report" }, 400);
+  }
+  const counts = reportCounts(body, country(request));
+  if (!counts) return json({ error: "not a report" }, 400);
+  count(env, ctx, counts);
+  return none();
+}
+
+export async function handle(request, env, ctx) {
   const url = new URL(request.url);
+  if (url.pathname === "/v1/report") {
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405, headers: { allow: "POST" } });
+    }
+    return report(request, env, ctx);
+  }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
   }
@@ -126,6 +173,9 @@ export async function handle(request, env) {
   const asked = question(url);
   if (!asked) return json({ error: "not found" }, 404);
   const answer = await offer(env.RELEASES, asked);
+  if (request.method === "GET" && fromAulo(request, asked)) {
+    count(env, ctx, checkCounts(asked, country(request)));
+  }
   return answer ? json(answer) : none();
 }
 

@@ -9,6 +9,7 @@ secrets in the environment:
                                                  the AWS CLI (R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY)
 
   releases.py namespace                 the Workers KV namespace's id, created if missing
+  releases.py database                  the usage statistics' D1 database id, created if missing
   releases.py publish --platform …      upload one platform's packages and record them (staged:
                                         no channel offers them yet)
   releases.py promote V --channel C --rollout N   offer V on C to N% of computers
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUCKET = "aulo-releases"
 DOWNLOADS = "https://download.aulo.studio"
 NAMESPACE = "aulo-releases"
+STATS_DATABASE = "aulo-stats"
 CHANNELS = ("stable", "beta")
 PLATFORMS = ("darwin-aarch64", "windows-x86_64")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
@@ -79,6 +81,20 @@ class Kv:
             raise SystemExit(f"creating Workers KV namespace failed ({status}): {body[:300]!r}")
         self.namespace = json.loads(body)["result"]["id"]
         return self.namespace
+
+    def ensure_database(self) -> str:
+        """The D1 database for usage statistics (aulo-stats), created if missing."""
+        status, body = self._call("GET", f"d1/database?name={STATS_DATABASE}")
+        if status != 200:
+            raise SystemExit(f"listing D1 databases failed ({status}): {body[:300]!r}")
+        for item in json.loads(body)["result"]:
+            if item["name"] == STATS_DATABASE:
+                return item["uuid"]
+        status, body = self._call("POST", "d1/database",
+                                  json.dumps({"name": STATS_DATABASE}).encode())
+        if status != 200:
+            raise SystemExit(f"creating the D1 database failed ({status}): {body[:300]!r}")
+        return json.loads(body)["result"]["uuid"]
 
     def _value(self, key: str) -> str:
         if not self.namespace:
@@ -221,6 +237,7 @@ def main() -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("namespace")
+    commands.add_parser("database")
     commands.add_parser("status")
     p = commands.add_parser("publish")
     p.add_argument("--platform", required=True, choices=PLATFORMS)
@@ -239,6 +256,8 @@ def main() -> int:
     kv = kv_from_env()
     if args.command == "namespace":
         print(kv.ensure_namespace())
+    elif args.command == "database":
+        print(kv.ensure_database())
     elif args.command == "status":
         for channel in CHANNELS:
             print(f"{channel}: {kv.get(f'channel/{channel}') or 'nothing'}")

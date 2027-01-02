@@ -28,7 +28,9 @@ import {
   saveReport,
   storageUsage,
   updateSettings,
+  usageReport,
   DEFAULT_SETTINGS,
+  USAGE_DETAIL,
   type EngineMemory,
   type Settings,
   type StorageUsage,
@@ -639,7 +641,7 @@ function UpdatesRows({
       </Row>
       <Row
         title="Install updates automatically"
-        detail="New versions download in the background and install when you quit Aulo. When it checks, Aulo sends only its version and the kind of computer, never your songs or anything about you."
+        detail="New versions download in the background and install when you quit Aulo. When it checks, Aulo sends only its version and the kind of computer, never your songs or anything about you. Checks are counted, to know how many copies of Aulo are in use."
       >
         <button
           type="button"
@@ -667,6 +669,52 @@ function UpdatesRows({
           }
         />
       </Row>
+    </>
+  );
+}
+
+function UsageRows({
+  settings,
+  onChange,
+  warn,
+}: {
+  settings: Settings;
+  onChange: (next: Settings) => void;
+  warn: (text: string) => void;
+}) {
+  const desktop = desktopModelsAvailable();
+  const [report, setReport] = useState<string | null>(null);
+  return (
+    <>
+      <Row title="Share usage statistics" detail={USAGE_DETAIL}>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.usageStats}
+          aria-label="Share usage statistics"
+          className={settings.usageStats ? "switch on" : "switch"}
+          onClick={() =>
+            onChange({ ...settings, usageStats: !settings.usageStats })
+          }
+        />
+      </Row>
+      <details
+        className="settings-credits usage-report"
+        onToggle={(e) => {
+          if (!e.currentTarget.open || !desktop) return;
+          usageReport().then(setReport, (err: unknown) =>
+            warn(problem(err, "The report couldn’t be shown.")),
+          );
+        }}
+      >
+        <summary>See what’s sent</summary>
+        <p>
+          {settings.usageStats
+            ? "Today’s report, exactly as Aulo would send it:"
+            : "Nothing is sent while sharing is off. A report would look like this:"}
+        </p>
+        <pre>{report ?? (desktop ? "…" : "Shown in the app.")}</pre>
+      </details>
     </>
   );
 }
@@ -707,6 +755,7 @@ function AboutSection({
         onChange={onChange}
         warn={warn}
       />
+      <UsageRows settings={settings} onChange={onChange} warn={warn} />
       <Row
         title="Problem report"
         detail="If something isn’t working, save a report and send it to whoever helps you. It describes Aulo, this computer and how your recent songs went. It has none of your songs, lyrics, styles, titles or your name, and Aulo never sends it anywhere."

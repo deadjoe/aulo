@@ -1,0 +1,24 @@
+# Aulo's usage statistics page. Deployed by .github/workflows/stats-page.yml, which fills
+# in the D1 database (aulo-stats, made by the update service) and the Cloudflare Access
+# application it trusts. See docs/STATS.md.
+name = "aulo-stats"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+# Reachable only at stats.aulo.studio, where Cloudflare Access asks who you are first.
+workers_dev = false
+preview_urls = false
+
+routes = [{ pattern = "stats.aulo.studio", custom_domain = true }]
+
+[limits]
+cpu_ms = 50
+
+[vars]
+# Filled in by the workflow from the repository's variables; empty refuses every request.
+ACCESS_TEAM_DOMAIN = ""
+ACCESS_AUD = ""
+
+[[d1_databases]]
+binding = "STATS"
+database_name = "aulo-stats"
+database_id = "D1_DATABASE_ID"
