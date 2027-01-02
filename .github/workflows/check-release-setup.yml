@@ -133,9 +133,9 @@ jobs:
           else echo "ok: no challenge for a non-browser client"; fi
           expect "health" 200 "$u/health"
           expect "a check with nothing newer" 204 "$u/v1/check/darwin/aarch64/999.0.0?channel=stable&bucket=1"
-          expect "a scanner path on updates (WAF custom rule)" 403 "$u/wp-login.php"
+          expect "another path on updates (WAF custom rule)" 403 "$u/not-aulo"
           expect "a POST on updates (WAF custom rule)" 403 -X POST "$u/health"
-          expect "a scanner path on download (WAF custom rule)" 403 "$d/.env"
+          expect "another path on download (WAF custom rule)" 403 "$d/not-aulo"
           expect "a PUT on download (WAF custom rule)" 403 -X PUT "$d/releases/x"
           limited=0
           for i in $(seq 1 40); do
