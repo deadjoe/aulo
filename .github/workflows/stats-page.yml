@@ -62,8 +62,9 @@ jobs:
         run: |
           # Cloudflare Access answers first (a redirect to sign in); without it, the
           # Worker itself refuses. Either way, nothing is shown.
-          for i in $(seq 1 18); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' https://stats.aulo.studio/api/counts?days=7)
+          for i in $(seq 1 30); do
+            # A new custom domain may not resolve yet (curl fails, code 000).
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://stats.aulo.studio/api/counts?days=7 || true)
             [ "$code" != 000 ] && [ "$code" != 522 ] && [ "$code" != 530 ] && break
             echo "waiting for stats.aulo.studio ($i)"; sleep 10
           done
