@@ -19,6 +19,10 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run check
+      - name: The update service answers as Aulo's updater expects
+        run: node --test infra/updates/test/*.test.js
+      - name: The release scripts publish and promote only what they should
+        run: python3 -m unittest discover -s scripts/tests -v
 
   native:
     strategy:

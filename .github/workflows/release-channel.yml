@@ -1,0 +1,55 @@
+name: Release channel
+
+# Chooses what Aulo's updates offer (docs/RELEASING.md). A tagged release is published
+# by the package workflows but offered to nobody until it is promoted here.
+#   promote: offer VERSION on CHANNEL to ROLLOUT % of computers (100 = everyone)
+#   pull:    stop offering anything new on CHANNEL (computers that installed it keep it)
+#   status:  show what each channel offers
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [status, promote, pull]
+        default: status
+      version:
+        description: Version to promote, such as 0.9.9
+        type: string
+        required: false
+      channel:
+        description: Channel
+        type: choice
+        options: [beta, stable]
+        default: beta
+      rollout:
+        description: Percentage of computers to offer it to (1-100)
+        type: number
+        default: 100
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-channel
+  cancel-in-progress: false
+
+jobs:
+  channel:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ACTION: ${{ inputs.action }}
+      VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+      ROLLOUT: ${{ inputs.rollout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Change the channel
+        run: |
+          case "$ACTION" in
+            promote) python3 scripts/releases.py promote "$VERSION" --channel "$CHANNEL" --rollout "$ROLLOUT" ;;
+            pull) python3 scripts/releases.py pull --channel "$CHANNEL" ;;
+          esac
+          python3 scripts/releases.py status

@@ -38,6 +38,10 @@ jobs:
             | env -i HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 \
               src-tauri/engine/python/bin/python3 -I runtime/bridge.py
       - name: Bundle Aulo with the engine
+        # Also Aulo.app.tar.gz and its signature for Aulo's updater.
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run bundle -- --bundles app,dmg
       - name: Compress the disk image with LZMA
         # Tauri writes zlib (UDZO). LZMA (ULMO, macOS 10.15+) made 0.9.5's image 40% smaller
@@ -70,6 +74,37 @@ jobs:
         with:
           name: Aulo-macos-arm64
           path: src-tauri/target/release/bundle/dmg/*.dmg
+      - name: Check the update package is the same app
+        run: |
+          macos=src-tauri/target/release/bundle/macos
+          test -s "$macos/Aulo.app.tar.gz.sig"
+          mkdir -p "$RUNNER_TEMP/update" && tar -xzf "$macos/Aulo.app.tar.gz" -C "$RUNNER_TEMP/update"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/update/Aulo.app"
+          diff -rq "$macos/Aulo.app" "$RUNNER_TEMP/update/Aulo.app"
+          ls -l "$macos/Aulo.app.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Aulo-macos-arm64-update
+          path: |
+            src-tauri/target/release/bundle/macos/Aulo.app.tar.gz
+            src-tauri/target/release/bundle/macos/Aulo.app.tar.gz.sig
+      - name: Publish the release for Aulo's updater (offered to nobody until promoted)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::tag $GITHUB_REF_NAME is not v$version"; exit 1; }
+          command -v aws > /dev/null || brew install awscli
+          aws --version
+          bundle=src-tauri/target/release/bundle
+          python3 scripts/releases.py publish --platform darwin-aarch64 --version "$version" \
+            --package "$bundle/macos/Aulo.app.tar.gz" --signature "$bundle/macos/Aulo.app.tar.gz.sig" \
+            --download "$(ls "$bundle"/dmg/*.dmg)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Aulo-macos-engine-audit
