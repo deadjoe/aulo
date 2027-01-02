@@ -1,0 +1,32 @@
+name: Check release
+
+# Checks a published release from outside, as installed copies of Aulo see it: what the
+# update service offers, the package's signature and contents, the Windows engine files
+# and the full installers (scripts/check_release.py). Needs no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release to check, such as 0.9.9
+        required: true
+      from:
+        description: The version an installed Aulo has
+        default: "0.0.1"
+  push:
+    branches: [claude/check-release]
+    paths: [scripts/check_release.py, .github/workflows/check-release.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get install -y -qq minisign > /dev/null
+      - name: Check the release
+        run: python3 scripts/check_release.py "${VERSION:-0.9.9}" --from "${FROM:-0.9.8}"
+        env:
+          VERSION: ${{ inputs.version }}
+          FROM: ${{ inputs.from }}
