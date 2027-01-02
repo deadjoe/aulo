@@ -87,16 +87,19 @@ class Publishing(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.publish(FakeKv(), FakeBucket(), platform="windows-x86_64", engine=engine)
 
-    def test_another_version_or_one_already_offered_is_refused(self):
+    def test_another_version_or_one_already_published_is_refused(self):
         with self.assertRaises(SystemExit):
             self.publish(FakeKv(), FakeBucket(), version="0.0.1")
-        kv = FakeKv()
-        kv.put("channel/beta", {"version": VERSION, "rollout": 10})
-        with self.assertRaises(SystemExit):
-            self.publish(kv, FakeBucket())
-        # Pulled (rollout 0) is no longer offered, so a fixed build may replace it.
+        kv, bucket = FakeKv(), FakeBucket()
+        self.publish(kv, bucket)
+        # Even pulled or never offered, a published build is never replaced: its package
+        # is cached as unchanging, and computers that installed it would not take another.
         kv.put("channel/beta", {"version": VERSION, "rollout": 0})
-        self.publish(kv, FakeBucket())
+        with self.assertRaises(SystemExit):
+            self.publish(kv, bucket)
+        self.assertEqual(len(bucket.uploaded), 1)
+        # The other platform is still its own first build.
+        self.publish(kv, bucket, platform="windows-x86_64", engine=self.engine({})[0])
 
 
 class Channels(unittest.TestCase):
