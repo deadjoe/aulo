@@ -14,6 +14,10 @@ export interface Settings {
   /** Show the lyrics, timed to the singing, in the videos Aulo makes. */
   videoLyrics: boolean;
   lyricsStyle: LyricsStyle;
+  /** Download new versions by themselves and install them when Aulo quits. */
+  autoUpdate: boolean;
+  /** Get new versions before everyone else. */
+  betaUpdates: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -23,6 +27,8 @@ export const DEFAULT_SETTINGS: Settings = {
   coverTitles: false,
   videoLyrics: false,
   lyricsStyle: "focus",
+  autoUpdate: true,
+  betaUpdates: false,
 };
 
 export interface StorageUsage {

@@ -354,6 +354,11 @@ pub async fn finish_video(
 }
 
 impl VideoJobs {
+    /// A video is being made.
+    pub fn active(&self) -> bool {
+        !self.0.held().is_empty()
+    }
+
     // Hold the job lock until the waiter is registered so cancellation cannot
     // race a late IPC request into leaving work behind.
     pub(crate) fn while_active<T>(

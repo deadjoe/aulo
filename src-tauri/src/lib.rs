@@ -3,6 +3,7 @@ mod collections;
 mod covers;
 mod drafts;
 mod engine;
+mod engine_files;
 #[cfg(any(target_os = "macos", test))]
 mod install_place;
 mod lame;
@@ -16,6 +17,7 @@ mod share;
 mod songs;
 mod storage;
 mod support;
+mod updates;
 mod version;
 mod video;
 use serde::Serialize;
@@ -365,7 +367,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     // Windows has no app menu; the macOS one names the build in its About panel.
     #[cfg(target_os = "macos")]
     let builder = builder.menu(version::menu);
@@ -380,6 +383,8 @@ pub fn run() {
         .manage(video::VideoJobs::default())
         .manage(settings::SettingsStore::default())
         .manage(drafts::SavedStore::default())
+        .manage(updates::Updates::default())
+        .manage(engine_files::EngineFiles::default())
         .invoke_handler(tauri::generate_handler![
             inspect_hardware,
             engine::engine_status,
@@ -433,6 +438,9 @@ pub fn run() {
             songs::release_engine,
             support::storage_usage,
             version::app_version,
+            updates::update_status,
+            updates::check_for_updates,
+            updates::restart_to_update,
             support::save_report
         ])
         .setup(|app| {
@@ -443,6 +451,11 @@ pub fn run() {
             // thread: finding this computer's plan can take a few seconds on Windows.
             let handle = app.handle().clone();
             std::thread::spawn(move || models::resume_unfinished(&handle));
+            // After an update, move in the engine files it brought before the engine
+            // is first needed (Windows); elsewhere this finds nothing to do.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || engine_files::prepare(&handle));
+            updates::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -478,8 +491,12 @@ pub fn run() {
                 has_visible_windows: false,
                 ..
             } => show_main_window(app),
-            // Never leave a music engine running after Aulo quits.
-            tauri::RunEvent::Exit => app.state::<songs::SongService>().shutdown(),
+            // Never leave a music engine running after Aulo quits; then install the
+            // update that is ready, if there is one.
+            tauri::RunEvent::Exit => {
+                app.state::<songs::SongService>().shutdown();
+                updates::install_on_quit(app);
+            }
             _ => {}
         });
 }

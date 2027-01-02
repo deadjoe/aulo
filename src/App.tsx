@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import SetupWizard from "./components/SetupWizard";
 import PreparationBadge from "./components/PreparationBadge";
-import SettingsPanel from "./components/SettingsPanel";
+import SettingsPanel, { type Section } from "./components/SettingsPanel";
+import { updateWaiting, useUpdateStatus } from "./lib/updates";
 import Composer from "./components/Composer";
 import LibraryPanel from "./components/LibraryPanel";
 import CollectionsView from "./components/CollectionsView";
@@ -70,7 +71,7 @@ import {
 } from "./lib/songs";
 
 type Page = "create" | "library";
-type Modal = { kind: "settings" };
+type Modal = { kind: "settings"; section?: Section };
 type LibraryTab = "songs" | "playlists" | "workspaces" | "history";
 interface Confirmation {
   title: string;
@@ -143,6 +144,20 @@ export default function App() {
   }, [explored]);
   const { message, tone, action, notify, warn, dismiss } = useMessage();
   useEffect(() => onDataNotices(warn), [warn]);
+  const updates = useUpdateStatus();
+  // With automatic updates off, say once per version that one was found. With them
+  // on, the update installs when Aulo quits; the dot on Settings is enough.
+  const toldUpdate = useRef<string | null>(null);
+  useEffect(() => {
+    if (updates.state !== "available" || !updates.version) return;
+    if (toldUpdate.current === updates.version) return;
+    toldUpdate.current = updates.version;
+    notify(
+      `Aulo ${updates.version} is available.`,
+      () => setModal({ kind: "settings", section: "about" }),
+      "See update",
+    );
+  }, [updates.state, updates.version, notify]);
   const {
     songs: allSongs,
     collections,
@@ -769,9 +784,19 @@ export default function App() {
           </nav>
           <div className="nav-bottom">
             <PreparationBadge onOpen={openSetup} />
-            <button onClick={() => setModal({ kind: "settings" })}>
+            <button
+              onClick={() =>
+                setModal({
+                  kind: "settings",
+                  section: updateWaiting(updates) ? "about" : undefined,
+                })
+              }
+            >
               <Settings2 />
               Settings
+              {updateWaiting(updates) && (
+                <span className="update-dot" aria-label="Update available" />
+              )}
             </button>
           </div>
         </aside>
@@ -970,6 +995,7 @@ export default function App() {
             onSettingsChanged={setSettings}
             notify={notify}
             warn={warn}
+            initialSection={modal.section}
           />
         )}
       </div>

@@ -257,6 +257,31 @@ def yue2cpp(out: Path, work: Path) -> None:
             raise SystemExit(f"the yue2.cpp archive has no {program}")
 
 
+def write_file_list(engine: Path) -> None:
+    """On Windows, name every file of engine/yue2cpp with its size and SHA-256 in
+    engine/yue2cpp.json. Aulo's updates leave that folder out and bring only the files
+    that changed, by these hashes (src-tauri/src/engine_files.rs); Aulo removes any file
+    of the folder the list does not name. macOS updates carry the whole app."""
+    import hashlib
+
+    listing = engine / "yue2cpp.json"
+    listing.unlink(missing_ok=True)
+    if sys.platform != "win32":
+        return
+    files = []
+    for path in sorted((engine / "yue2cpp").iterdir(), key=lambda p: p.name.lower()):
+        if not path.is_file() or path.is_symlink():
+            raise SystemExit(f"engine/yue2cpp/{path.name} is not a plain file")
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+        files.append({"name": path.name, "bytes": path.stat().st_size,
+                      "sha256": digest.hexdigest()})
+    listing.write_text(json.dumps({"schemaVersion": 1, "version": YUE2CPP_VERSION,
+                                   "files": files}, indent=2) + "\n", encoding="utf-8")
+
+
 def linked_names(folder: Path) -> set[str]:
     """File names of the libraries the Mach-O files in *folder* load (``otool -L``),
     including each library's own install name."""
@@ -366,6 +391,7 @@ def main() -> int:
     if args.yue2cpp_only:
         with tempfile.TemporaryDirectory(prefix="aulo-yue2cpp-") as temp:
             yue2cpp(args.out / "yue2cpp", Path(temp))
+        write_file_list(args.out)
         print(f"yue2.cpp ready at {args.out / 'yue2cpp'}")
         return 0
     with tempfile.TemporaryDirectory(prefix="aulo-engine-") as temp:
@@ -380,6 +406,7 @@ def main() -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(prefix, args.out / "python", symlinks=True)
         yue2cpp(args.out / "yue2cpp", work)
+        write_file_list(args.out)
         (args.out / "engine.json").write_text(json.dumps(info, indent=2) + "\n",
                                               encoding="utf-8")
     size = sum(p.stat().st_size for p in args.out.rglob("*") if p.is_file())

@@ -245,6 +245,7 @@ pub fn failure_message(reason: &str) -> &'static str {
         "models_unverified" => "Your music models need to be checked again before creating.",
         "engine_damaged" => "Part of Aulo is missing or can’t be opened. Install Aulo again, then try again.",
         "folder_name" => "The music models are in a folder this PC can’t open because of letters in its location. Open Settings › Music models and choose a folder like C:\\Aulo Models.",
+        "engine_files" => "Aulo couldn’t get part of its music engine after an update. Check your internet connection, then try again.",
         "engine_start" => "The music engine could not start. Close and reopen Aulo to try again.",
         "engine_stopped" => "The music engine stopped unexpectedly. Try creating this song again.",
         "engine_hang" => "The music engine stopped responding. Try creating this song again.",

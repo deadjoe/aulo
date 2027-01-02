@@ -66,6 +66,10 @@ pub struct Settings {
     /// Show a song's lyrics, timed to the singing, in the videos Aulo makes.
     pub video_lyrics: bool,
     pub lyrics_style: LyricsStyle,
+    /// Download new versions of Aulo by themselves and install them when Aulo quits.
+    pub auto_update: bool,
+    /// Get new versions before everyone else.
+    pub beta_updates: bool,
 }
 
 impl Default for Settings {
@@ -78,6 +82,8 @@ impl Default for Settings {
             cover_titles: false,
             video_lyrics: false,
             lyrics_style: LyricsStyle::Focus,
+            auto_update: true,
+            beta_updates: false,
         }
     }
 }
@@ -118,6 +124,8 @@ impl Saved {
         take(self, "coverTitles", &mut settings.cover_titles);
         take(self, "videoLyrics", &mut settings.video_lyrics);
         take(self, "lyricsStyle", &mut settings.lyrics_style);
+        take(self, "autoUpdate", &mut settings.auto_update);
+        take(self, "betaUpdates", &mut settings.beta_updates);
         if !settings.valid() {
             settings.empty_trash_after_days = Settings::default().empty_trash_after_days;
         }
@@ -259,6 +267,8 @@ mod tests {
             cover_titles: true,
             video_lyrics: true,
             lyrics_style: LyricsStyle::Roll,
+            auto_update: false,
+            beta_updates: true,
         };
         save(dir.path(), &chosen).unwrap();
         assert_eq!(load(dir.path()).unwrap(), chosen);
@@ -277,6 +287,9 @@ mod tests {
         let partial = load(dir.path()).unwrap();
         assert_eq!(partial.keep_ready, KeepReady::Faster);
         assert!(partial.notify_when_done);
+        // Updates install by themselves unless the person turned that off.
+        assert!(partial.auto_update);
+        assert!(!partial.beta_updates);
     }
 
     #[test]
@@ -312,6 +325,7 @@ mod tests {
                 cover_titles: true,
                 video_lyrics: true,
                 lyrics_style: LyricsStyle::Roll,
+                ..Settings::default()
             };
             let defaults = Settings::default();
             match key {

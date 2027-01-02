@@ -1000,6 +1000,15 @@ svg {
   color: var(--text);
   font-weight: 550;
 }
+/* A new version of Aulo is waiting: on Settings and its Help & About. */
+.update-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent);
+}
 .count {
   margin-left: auto;
   font-size: 12px;
