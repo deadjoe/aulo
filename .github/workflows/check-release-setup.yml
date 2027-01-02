@@ -137,6 +137,12 @@ jobs:
           expect "a POST on updates (WAF custom rule)" 403 -X POST "$u/health"
           expect "another path on download (WAF custom rule)" 403 "$d/not-aulo"
           expect "a PUT on download (WAF custom rule)" 403 -X PUT "$d/releases/x"
+          # Aulo's own downloads reach R2 (404: no such release), whatever other rules the zone has.
+          for path in releases/0.0.1/Aulo_0.0.1_aarch64.app.tar.gz releases/0.0.1/Aulo_0.0.1_x64-update.exe \
+                      releases/0.0.1/Aulo_0.0.1_x64-setup.exe releases/0.0.1/Aulo_0.0.1_aarch64.dmg \
+                      engine/0000000000000000000000000000000000000000000000000000000000000000; do
+            expect "Aulo download /$path" 404 "$d/$path"
+          done
           limited=0
           for i in $(seq 1 40); do
             [ "$(code "$u/v1/check/darwin/aarch64/999.0.0?bucket=1")" = 429 ] && limited=$((limited+1))
