@@ -93,24 +93,18 @@ without a valid token for the configured application, it shows nothing, even if 
 Access application were removed. With `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` unset it
 refuses everyone.
 
-## Setting it up (once, in the Cloudflare dashboard and GitHub)
+## What the setup needs
 
-1. **Deploy token:** My Profile › API Tokens › `aulo-workers-deploy` › Edit, add
-   _Account › D1 › Edit_. The workflows make the database and write its table with it.
-2. **Let reports through:** Security › WAF › Custom rules › _Aulo services_: replace the
-   `updates.aulo.studio` half of the expression with the one in docs/RELEASING.md
-   (it now also allows `POST /v1/report`).
-3. **Rate limit:** Security › WAF › Rate limiting rules › _Aulo update checks_: URI Path
-   starts with `/v1/` (was `/v1/check/`).
-4. **Cloudflare Access** (Zero Trust, Free plan for up to 50 people):
-   - Zero Trust › Access › Applications › Add an application › Self-hosted. Name
-     _Aulo stats_, domain `stats.aulo.studio`, session 24 hours.
-   - Policy _Owner_: Action Allow, Include › Emails › the owner's email. Sign-in with
-     a one-time PIN by email needs nothing else.
-   - From the application's overview, copy the **Application Audience (AUD) Tag**, and
-     from Zero Trust › Settings › Custom Pages (or the team name) the **team domain**,
-     such as `name.cloudflareaccess.com`.
-5. **GitHub:** Settings › Secrets and variables › Actions › Variables: add
-   `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` with those two values. They are not secrets.
-6. Run _Update service_ (makes the database, lets reports in), then _Stats page_, from
-   main. Both check that their hostname answers as it should.
+Done once in the Cloudflare dashboard and GitHub; _Check release setup_ checks all of it.
+
+- The deploy token `aulo-workers-deploy` has _Account › D1 › Edit_ besides the
+  permissions in docs/RELEASING.md.
+- The zone rules in docs/RELEASING.md let `POST /v1/report` through and rate-limit all
+  of `/v1/`.
+- Cloudflare Access (Zero Trust, Free plan) has a self-hosted application for
+  `stats.aulo.studio` with an Allow policy for the owner's email and one-time PIN
+  sign-in.
+- The repository variables `ACCESS_TEAM_DOMAIN` (the team's `….cloudflareaccess.com`)
+  and `ACCESS_AUD` (the application's audience tag) are set. They are not secrets.
+- _Update service_ makes and migrates the database; _Stats page_ deploys the page. Both
+  deploy from main only and check that their hostname answers as it should.

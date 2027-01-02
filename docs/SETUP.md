@@ -2,7 +2,7 @@
 
 ## Implemented flow
 
-1. Welcome: explain the local workspace and current limits.
+1. Welcome: explain the local workspace and current limits, and show Share usage statistics (on by default; see [usage statistics](STATS.md)).
 2. Computer check: read processor, architecture, physical memory, destination-volume free space, and Windows NVIDIA device memory. Browser mode reports unknown values.
 3. Music essentials: choose existing models or request a managed download. The wizard shows total size, required free storage, the storage location, and model-license information before downloading.
 4. Preparation: real transfer or read-only checksum verification, with progress, pause, retry, and restart recovery. No progress simulation remains.
@@ -44,9 +44,8 @@ The model license is shown as CC BY-NC 4.0 with YuE2's [permission for individua
 
 ## Remaining before release
 
-- Real-hardware runs: a 16–23 GB Mac on the GGUF engine, and a Windows PC with an NVIDIA card (first song on an RTX 20 series card, the uninstaller, the share sheet).
+- Real-hardware runs: a 16–23 GB Mac on the GGUF engine; on Windows, the uninstaller and the share sheet (songs, videos with lyrics and updates run on an RTX 2070 8 GB).
 - Model downloads through an operating-system proxy and on restrictive networks; full-size endurance tests (disk filling up, abrupt shutdown).
-- A way to hear about new versions, and updates that don't download the whole app again.
 - Signed installers.
 
 ## Initial hardware targets

@@ -1,5 +1,18 @@
 # Validation record
 
+## Usage statistics and the stats page — 2027-01-02
+
+- Update checks from 0.9.10 carry `count` marks (first check of the UTC day, week, month, ever), so copies in use are counted without an identifier; a daily report (schema 2) carries songs and downloads by the UTC day they happened on. Checks from 0.9.9 and older are counted only as older-version checks.
+- `infra/stats/test/simulation.test.js`: 60 simulated copies over 100 days, checking several times a day; daily, weekly and monthly copies in use, new installs and song totals from the summary match the numbers counted from the copies themselves. Rust tests cover the marks and the per-day report, `infra/updates` tests the counters (18), `infra/stats` the summary, access check and bundle (10).
+- After release, 2027-01-02: the M1 Max and the RTX 2070 updated from 0.9.9 to 0.9.10 and the page's JSON showed exactly them: 2 in use that day, week and month, 2 reports, no new installs, 4 older-version checks (two per computer before updating) and 6 checks in all.
+
+## Automatic updates — 2027-01-02
+
+- 0.9.8 was installed by hand on the M1 Max and the RTX 2070. 0.9.9 was then offered on beta: both found it two minutes after opening, downloaded it in the background, showed the dot, installed it on quit and reopened as 0.9.9, up to date. On Windows the passive installer window shows for a few seconds.
+- 0.9.10 the same way, on beta and then stable (2027-01-02). _Check release_ passed for both: channels offer the new version to the old one, signatures match the key and name the version, the app inside has that version, the Windows engine files are all present (968 MB), and the full installers download.
+- `requireSignedVersion` is on; every signature from Tauri's CLI 2.12 or newer names its version, and _Check release_ checks it.
+- A failed check or download is reported by stage (reaching the service, downloading, the safety check) with Try again; a download fails only after 60 s without bytes, so slow connections finish.
+
 ## One-piece long songs on 8 GB graphics cards (GROOVE 1.0.26) — 2027-01-02
 
 - On an 8 GB graphics card GROOVE caps yue2.cpp's context at 12 288 tokens, and yue2.cpp rendered the acoustic stage in chunks that size allows, joined as they were: the join fell about three minutes into a song and could be heard there (GROOVE issue #36). GROOVE 1.0.26 pins yue2.cpp `dda3571-g3`, whose patch 0004 adds `--acoustic-max-seq`: after the semantic stage, which needs two cache sets under guidance, the acoustic stage grows one set to twice the cap (24 576 at most) in the same memory, and renders the song in one chunk as on a large card. GROOVE passes the flag itself whenever it caps the context, so Aulo's bridge is unchanged.
@@ -13,12 +26,8 @@
 - The engine plan has no PyTorch engine and no `lyric_timing` flag any more: Lyrics in videos is offered on every supported computer, Windows included. The bridge's probe reports `metal` or `cuda` with the GGUF engine and nothing else; a missing yue2.cpp is a damaged install. The PyTorch model manifest (`manifests/music-models.json`) and its refresh script are gone, since no plan downloads it.
 - GROOVE's checks (in its own repository): yue-attend matches its PyTorch attention pass exactly on a tiny random model and within 1e-4 on weights; on the real Q8_0 model, a generated 40 s song's six line times came out identical to the PyTorch pass. On a 64 GB M1 Max, eight songs (403 lines): 382 line starts identical to GROOVE 1.0.24, no line shown or hidden differently, worst 1.68 s; 46 s for all eight instead of 118 s, 4.7 GB peak instead of 9.2 GB.
 - Through Aulo's bridge in an environment with only the engine's twelve packages (no torch, transformers or gguf) and a locally built yue2.cpp at `dda3571-g2`: the `lyrics` command timed that 40 s song with the downloaded GGUF files; all six lines identical to the PyTorch result.
-- Rust tests, clippy and rustfmt (Linux), component tests and production build, Prettier, runtime unit tests. Not tried yet: the packaged apps on the M1 Max and on the RTX 2070.
-
-## Engine audit: one accepted advisory — 2026-12-31
-
-- `transformers` 5.24.1 has GHSA-p9cj-vqc4-6qf6 (CVE-2026-145808): the `transformers serve` HTTP server loads any model a client asks for. The engine ships no `transformers` command (the build keeps only `bin/python3`), and neither Aulo's bridge nor GROOVE starts that server, so it is accepted in `scripts/engine-locks/audit-ignore.txt` instead of moving off GROOVE's validated 5.24.1. The fix (5.25) needs huggingface-hub 2.4+, which GROOVE's Gradio 6.17.3 does not allow; it comes with a later GROOVE release.
-- `scripts/audit_engine.py` runs pip-audit on both locks with only the listed advisories accepted. An entry names one exact version; when no lock pins it any more the audit fails, so the entry is removed with the upgrade. Checked: passes with the entry; fails with the entry removed (the advisory is reported) and with the entry set to another version (stale). `runtime/tests/test_engine_audit.py` covers the parsing and the stale check offline.
+- Rust tests, clippy and rustfmt (Linux), component tests and production build, Prettier, runtime unit tests.
+- Packaged apps (0.9.7), 2027-01-01: on the M1 Max, seven lyric videos timed by the engine without PyTorch; on the RTX 2070, a 2:12 song on CUDA with the small context and abm3 without fallback, all 24 lyric lines timed, a 1080×1920 video.
 
 ## Polish batch 2 — 2026-12-30
 
@@ -44,14 +53,14 @@
 - GROOVE 1.0.24 records a GGUF run without importing torch. Its plan object came from `yue2.pipeline`, which imports torch at the top; GROOVE now saves it with `adapter.TextPlan` when torch is missing, and its contract tests compare the files with upstream's `SymbolicPlan` byte for byte. Nothing changes where torch is installed, so the macOS engine is the same.
 - The Windows engine leaves out torch, transformers, safetensors, huggingface-hub, tokenizers, sympy, networkx and gguf (lock: 47 packages to 12). The bridge's probe reports `torchVersion: null` there and finds the card with `nvidia-smi`; the problem report says "no PyTorch".
 - Through the bridge, with stub yue2.cpp binaries and those packages blocked from import: a sung song (score written, checked and rewritten as usual) and an instrumental (GROOVE's score transfer) completed. Every file both wrote matched the same run with PyTorch installed, except the wall-clock `e2e_seconds` in `result.json`.
-- Not tried yet: the packaged Windows app on the RTX 2070.
+- The packaged Windows app (0.9.6) made songs on the RTX 2070.
 
 ## GROOVE 1.0.23: Windows engine brings its own Visual C++ runtime — 2026-12-22
 
 - yue2.cpp's Windows programs load Microsoft's Visual C++ runtime (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` and OpenMP's `vcomp140.dll`). The package before 1.0.23 carried only NVIDIA's CUDA runtime, so `yue-synth` started only where the Visual C++ Redistributable happened to be installed (CI runners and most developer PCs, not a fresh Windows). GROOVE 1.0.23's Windows package carries those libraries, and Aulo's Windows engine now takes it. The yue2.cpp build (`dda3571-g1`), the macOS package (still 1.0.21's), the models, the dependency locks and the YuE2 commit do not change, so nothing is downloaded again.
 - `scripts/check_engine.py` reads the import table of every program and library in `engine/yue2cpp` and fails if one loads a DLL that is neither in the package nor part of Windows. Against 1.0.21's Windows package it names exactly the four missing libraries above.
 - GROOVE 1.0.23 keeps a failed yue2.cpp run's last lines beside its message; the bridge reads them, so a failed allocation that came before a model "cannot load" is reported as memory, not as damaged models.
-- Not tried yet: the packaged Windows app on a fresh Windows and on the RTX 2070.
+- The packaged app runs on the RTX 2070. Not tried yet: a fresh Windows without the Visual C++ Redistributable.
 
 ## Style influence 50 renders at guidance 2.25 — 2026-12-21
 
@@ -88,12 +97,6 @@
 - The engine build checks that GROOVE's score helpers shipped, by converting GROOVE's example score after pruning.
 - Not tried yet: a real instrumental in an installed Aulo on a Mac (both engines) and on Windows.
 
-## Transformers 5 in the engine — 2026-12-07
-
-- The engine locks take Transformers 5.24.1 in place of YuE2's 4.57.6 pin, Hub 1.33.0 and tokenizers 0.23.3, and leave out accelerate, which YuE2 declares but never imports; the same overrides as GROOVE (deadjoe/yue2_groove#21). `pip-audit` finds no known vulnerabilities in either lock, so `security.yml` no longer accepts any.
-- Same song on a Mac with the installed engine and with a copy changed only in these packages (official weights, MPS, same request and seed): ABC tokens, semantic tokens, latents and the audio file are byte-identical; only timing metadata differs, and stage times match within noise.
-- On CPU, a tiny YuE2 and VAE give bit-identical weights, logits, sampled tokens, latents and audio under 4.57.6 and 5.24.1, with or without accelerate. YuE2 0.1.6's own tests fail only on Hugging Face `StaticCache`/`generate()` interoperability, which GROOVE and Aulo do not use.
-
 ## Journey leftovers — 2026-12-07
 
 - Unsupported computers: the sidebar badge no longer says "Check the music models" when there is no engine plan; component test.
@@ -116,7 +119,6 @@
 
 - Native tests: a plan once found never changes during a run; a computer without one is looked at again after 30 seconds or at once on Check again. Moving to a new model set reuses files of the same place and size, leaves a changed file to be downloaded, and deletes the earlier folder; clearing old sets keeps the folder in use and removes a link without following it.
 - Component tests: setup shows no models step on an unsupported computer, and the models panel offers no download or folder when there is no plan.
-- `scripts/build_engine.py` now installs PyPI's CPU-only Torch on Windows and refuses a CUDA build. The Windows engine build itself has not been run yet.
 
 ## Engine plan — 2026-10-19
 
@@ -166,18 +168,6 @@ An outside review's findings were checked against the code; each was reproduced 
 - Creation readiness also applies the setup guide's hardware rule (the rule then: Apple silicon with 32 GB of memory; on Windows, 8 GB of NVIDIA graphics memory when it is known; the current rule is in [engine](ENGINE.md)), so a computer below it never shows Start creating or an enabled Create button.
 - Accessibility: input placeholders raised from 3.5:1 to 4.8:1 contrast; menus open and move with the arrow keys, Home and End, and return focus to their button.
 
-## Bundled engine — 2026-10-18
-
-- `scripts/build_engine.py` built a 694 MB engine (Python 3.12.9, GROOVE 1.0.10, YuE2 0.1.6, Torch 2.14.1) on Apple silicon.
-- With that engine, `live_resident_engine_generates_and_reuses_the_model` made two songs (192.9 s and 264.9 s; 49.8 s and 70.6 s of audio) and stopped a third mid-song.
-- The release app bundle is 678 MiB; an LZMA DMG of it is 200 MB. The installed app's engine answered the probe from an empty environment (`env -i`, no other Python), reporting MPS and the PyTorch backend.
-- Not yet covered: a different, clean Mac; code signing and notarization of the engine's binaries; Windows.
-
-## Design and code review pass — 2026-10-18
-
-- A screen-by-screen review in a browser preview at 1440×900 and 960×700 (the minimum window) covered the first-run guide, models step, workspace in both modes, song details, menus, download, settings and AI connection dialogs, toasts and empty states, using temporary local fixtures that were not committed. The native window and the native-only model download states were not captured.
-- `npm run check`: 31 tests and the production build. `cargo test --locked`: 37 native tests; clippy with warnings denied. `python3 -m unittest discover -s runtime/tests`: 14 tests.
-
 ## Download formats — 2026-10-18
 
 - MP3 and WAV are encoded inside Aulo (claxon FLAC decoding, hound WAV writing, LAME through mp3lame-encoder); no Python runtime or installed tool is involved.
@@ -185,68 +175,16 @@ An outside review's findings were checked against the code; each was reproduced 
 - Unit tests cover the FLAC copy, staged replacement and a failed conversion leaving the existing file untouched; a component test covers choosing and remembering a format.
 - Windows offers MP3, WAV and FLAC; M4A needs a Windows encoder that is not integrated yet.
 
-## Resident engine and song actions increment — 2026-10-18
-
-- `npm run check`: 24 frontend/component tests and the production build.
-- `python3 -m unittest discover -s runtime/tests`: 14 bridge tests (serving protocol, command validation, cancellation routing, model reuse, failure isolation).
-- `cargo test --locked`: 29 native tests, including fixture engines that serve commands, never become ready, or crash; clippy with warnings denied.
-- Opt-in live test `live_resident_engine_generates_and_reuses_the_model` (64 GiB Apple Silicon, MPS, existing GROOVE development interpreter): one resident engine made a song (185.2 s), stopped a second song 0.15 s after `cancel` was sent in the performing stage, then made a third song whose preparation took under 1 ms because the loaded model was reused (203.9 s). Both songs decoded fully (53.0 s and 47.8 s of audio). The engine shut down cleanly; the log has no fatal error.
-- Browser-preview review of the Suno-style progress (cover spinner, "Creating…"), the song menu and the song details, using temporary local fixtures that were not committed.
-- Not covered: Download, Show in Finder and Move to Trash through the native window, the 10-minute idle shutdown in real use, and Windows.
-
-## Creation workspace increment — 2026-10-18
-
-- `npm run check`: 23 frontend/component tests and the production build.
-- `python3 -m unittest discover -s runtime/tests`: 13 bridge tests with mocked engine modules (control mapping, GROOVE backend delegation, GGUF opening, cancellation, protocol bounds).
-- `cargo test --locked`: 27 native tests (song records, startup reconciliation, event handling, process streaming, verified-model persistence), plus opt-in live tests.
-- Visual review of the create panel, advanced options, library states and player in a browser preview at 1440×900 and 1000×720, using temporary local fixtures that were not committed. The native window was not exercised by hand.
-  - Opt-in live test `live_generation_produces_playable_audio` (64 GiB Apple Silicon, MPS, GROOVE 1.0.10 development interpreter, the existing local model folder): the Rust runner launched the compiled-in bridge, received preparing, writing, performing, all 32 rendering steps, mixing and saving events, and a `completed` event. The song took 274.75 seconds and produced 69.6 seconds of 48 kHz stereo FLAC; full decoding found finite samples (peak 0.999, RMS 0.149). SHA-256 `943019889f56ff94db9ab81ad8e21febf41726a174ebe1821c32cb6c51e819e1`. The engine chose PyTorch on MPS through GROOVE's rule; CFG 1.5 and 32 ODE steps were used. One smoke test, not a benchmark or listening review.
-- Opt-in live test `live_cancellation_stops_the_engine`: sending `cancel` when the performing stage began produced a `cancelled` event, a `cancelled` pending marker and no audio; the whole run including model loading took 29.8 seconds.
-- Not covered: a clean-machine runtime install, the GGUF path through Aulo, Windows devices, and the full native window flow by hand (create, play, restart recovery).
-
-## Engine bridge increment — 2026-10-18
-
-- `npm run check`: passed; 20 frontend/component tests and the production build.
-- `python3 -m unittest discover -s runtime/tests -v`: passed; 7 bridge tests, with explicitly mocked generation/audio fixtures.
-- `cargo test --locked --manifest-path src-tauri/Cargo.toml`: passed; 19 native tests on macOS, with 2 explicit integration tests ignored by default.
-- The explicit `engine::tests::live_engine_probe` test passed against the existing local development interpreter. The Rust host launched the bridge, imported GROOVE 1.0.10 / YuE2 0.1.6 / PyTorch 2.14.1, detected MPS, and correctly retained `generationReady: false`. No environment dependencies were installed or upgraded.
-- Native tests cover incompatible versions, malformed/noisy replies, false readiness, unsuccessful process exit, and timeout cleanup. Shell-process fault fixtures run on Unix; Windows compilation and protocol coverage run in CI.
-- Clippy with warnings denied and repository formatting checks passed.
-- The updated macOS development bundle built successfully, approximately 45.65 MiB. It was not manually launched or visually verified.
-- Read-only comparison of the existing model folder matched all 9 available runtime files to the pinned catalog, including both weight files. Eight license/notice files were absent; this folder does not pass the full 17-file import contract and was not marked prepared.
-- A real developer-side generation completed through `runtime/bridge.py` and the existing GROOVE adapter on a 64 GiB MPS host. It used the existing interpreter read-only, the hash-matched runtime files, eager PyTorch, and a separate temporary output directory. No Gradio service or new dependencies were involved. This was not a clean-machine or packaged-runtime test.
-- The run took 236.57 seconds and produced 59.2787 seconds of 48 kHz stereo FLAC (2,845,376 frames). Full decoding verified finite, nonzero samples; peak 0.830125 and RMS 0.140516. SHA-256: `ef2ed45a89decf6b63da54e281d59999829b0cb5389b47ffef5b284afbcc7d77`. This is one smoke test, not a performance benchmark or a listening-quality assessment.
-- The event stream included loading, composing, all 50 NAR steps, both VAE chunks, saving and completion. Audio and metadata were written and the pending marker removed. Local evidence is retained under ignored `artifacts/engine-smoke-2026-10-18/`; model files and generated audio are not committed.
-
-Desktop generation, cancellation, durable library indexing, playback and private runtime distribution remain unavailable. A successful compatibility probe does not validate a complete installation or a generated song; the separate generation smoke test above validates only that developer-side path.
-
-## Model preparation increment — 2026-10-18
-
-- `npm run check`: passed; 18 frontend/component tests and the TypeScript/Vite production build.
-- `cargo test --manifest-path src-tauri/Cargo.toml`: passed; 16 native tests. The explicit network test is ignored by default.
-- `cargo test --locked --manifest-path src-tauri/Cargo.toml live_pinned_configuration_download -- --ignored --nocapture`: passed. Downloaded and SHA-256-verified one pinned 959-byte configuration file from the official model repository into temporary storage. No complete model weights were downloaded.
-- `cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: passed.
-- `npm run tauri build -- --debug --bundles app`: passed; updated the local macOS development bundle, approximately 45.36 MiB.
-- Source/documentation scan: no Chinese text found in repository source, comments, or documentation.
-- The existing YUE2 // GROOVE checkout was not modified.
-
 ## Interaction and recovery coverage
 
 Component tests exercise the first-run flow, unknown browser hardware, model preparation availability, explicit download consent, native license-link delegation, insufficient storage, existing-folder verification, actionable verification failure, pause/resume state, creation readiness, the create panel controls, library progress, stop, like and delete, and agent-dialog keyboard behavior.
 
 Native tests exercise actual host hardware inspection, the frontend JSON contract, pinned manifest validation, same-size corrupt files, read-only imports, partial-download resume, servers ignoring ranges, invalid range responses, checksum failures, pause preservation, process locking, symlink rejection for managed downloads, atomic saved-location replacement, restart recovery, and revalidation after saved success.
 
-The full model catalog is 17 files totaling 7,794,565,436 bytes. Automated transfer tests use tiny local HTTP fixtures. The real-network smoke test covers a small configuration file, not a complete multi-GB or long-duration transfer.
-
-## Prior remote validation
-
-The foundation commit `3e6e25f` passed frontend, macOS native, and Windows native jobs in [GitHub Actions](https://github.com/deadjoe/aulo/actions/runs/39082529994). That result does not validate this later model-preparation increment; inspect the workflow for its exact commit separately.
-
 ## Remaining verification
 
-- Not yet run on real hardware: a 16–23 GB Mac (GGUF engine), any Windows PC with an NVIDIA card (CI installs, probes and uninstalls the Windows package on a runner without a GPU), and the small context on a real 8 GB card.
-- Not tried by hand: model downloads through an operating-system proxy, the Windows share sheet, a full-size download through sleep and restrictive networks, and the Mac-only behaviour that CI only compiles (closing the window keeps Aulo running, the Move to Applications question when opened from the disk image).
-- Signing, notarization, and update delivery remain future work.
+- Not yet run on real hardware: a 16–23 GB Mac (GGUF engine), and a long song on the RTX 2070 with GROOVE 1.0.26's one-piece render.
+- Not tried by hand: model downloads through an operating-system proxy, the Windows uninstaller and share sheet, a full-size download through sleep and restrictive networks, and the Mac-only behaviour that CI only compiles (closing the window, the Dock, the disk-image prompt).
 
 ## Manual preview checklist
 
