@@ -165,6 +165,26 @@ impl ModelManager {
         self.0.pause.load(Ordering::SeqCst)
     }
 }
+/// Where a download reports how far it got, and learns that it should stop. The
+/// models' download and the engine files an update brings both use `transfer`.
+pub(crate) trait Transfers {
+    fn stopped(&self) -> bool;
+    /// Bytes of everything being downloaded that are on disk now.
+    fn reached(&self, bytes: u64);
+    /// What the download is doing now, in words for the person.
+    fn note(&self, phase: &str, message: &str);
+}
+impl Transfers for ModelManager {
+    fn stopped(&self) -> bool {
+        self.cancelled()
+    }
+    fn reached(&self, bytes: u64) {
+        self.update(|s| s.completed_bytes = bytes);
+    }
+    fn note(&self, phase: &str, message: &str) {
+        self.phase(phase, message);
+    }
+}
 struct BusyGuard(ModelManager);
 impl Drop for BusyGuard {
     fn drop(&mut self) {
@@ -1064,11 +1084,11 @@ fn prepare_downloads(
 /// tries. A computer waking from sleep, or changing Wi-Fi, needs a while to get back
 /// online; a few quick tries would give up before it does.
 #[derive(Clone, Copy)]
-struct Patience {
+pub(crate) struct Patience {
     window: Duration,
     first_wait: Duration,
 }
-const PATIENCE: Patience = Patience {
+pub(crate) const PATIENCE: Patience = Patience {
     window: Duration::from_secs(5 * 60),
     first_wait: Duration::from_secs(1),
 };
@@ -1088,11 +1108,11 @@ fn disk_error(e: std::io::Error) -> RangeError {
 
 // Bounded ranges keep pause responsive and avoid a multi-hour request timeout.
 // A server ignoring Range is handled as a full response after truncating partial data.
-fn transfer(
+pub(crate) fn transfer<P: Transfers>(
     client: &Client,
     file: &ModelFile,
     partial: &Path,
-    manager: &ModelManager,
+    manager: &P,
     base: u64,
     patience: Patience,
 ) -> Result<(), String> {
@@ -1106,10 +1126,10 @@ fn transfer(
     // still checked against the pinned SHA-256.
     let mut source: Option<reqwest::Url> = None;
     while offset < file.bytes {
-        if manager.cancelled() {
+        if manager.stopped() {
             return Err("Paused".into());
         }
-        manager.phase(
+        manager.note(
             "downloading",
             "Downloading. You can pause and come back later.",
         );
@@ -1123,7 +1143,7 @@ fn transfer(
             Ok(_) => return Err("The download stopped making progress. Try again.".into()),
             Err(RangeError::Stop(error)) => return Err(error),
             Err(RangeError::Connection(error)) => {
-                if manager.cancelled() {
+                if manager.stopped() {
                     return Err("Paused".into());
                 }
                 source = None;
@@ -1138,7 +1158,7 @@ fn transfer(
                     return Err(error);
                 }
                 failures += 1;
-                manager.phase(
+                manager.note(
                     "retrying",
                     "Waiting for the internet connection. The download continues by itself.",
                 );
@@ -1149,7 +1169,7 @@ fn transfer(
                     .min(LONGEST_WAIT);
                 let start = Instant::now();
                 while start.elapsed() < wait {
-                    if manager.cancelled() {
+                    if manager.stopped() {
                         return Err("Paused".into());
                     }
                     std::thread::sleep(Duration::from_millis(100).min(wait));
@@ -1163,11 +1183,11 @@ fn transfer(
 /// Bytes asked for at a time.
 const RANGE_BYTES: u64 = 8 * 1024 * 1024;
 
-fn transfer_range(
+fn transfer_range<P: Transfers>(
     client: &Client,
     file: &ModelFile,
     partial: &Path,
-    manager: &ModelManager,
+    manager: &P,
     base: u64,
     offset: u64,
     source: &mut Option<reqwest::Url>,
@@ -1185,11 +1205,11 @@ fn transfer_range(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn transfer_range_sized(
+fn transfer_range_sized<P: Transfers>(
     client: &Client,
     file: &ModelFile,
     partial: &Path,
-    manager: &ModelManager,
+    manager: &P,
     base: u64,
     offset: u64,
     source: &mut Option<reqwest::Url>,
@@ -1233,7 +1253,7 @@ fn transfer_range_sized(
             response.status().as_u16()
         )));
     };
-    if manager.cancelled() {
+    if manager.stopped() {
         return Err(Stop("Paused".into()));
     }
     *source = Some(response.url().clone());
@@ -1248,7 +1268,7 @@ fn transfer_range_sized(
     let limit = if append { end + 1 } else { file.bytes };
     let mut buffer = [0u8; 64 * 1024];
     loop {
-        if manager.cancelled() {
+        if manager.stopped() {
             writer.sync_all().map_err(disk_error)?;
             return Err(Stop("Paused".into()));
         }
@@ -1265,7 +1285,7 @@ fn transfer_range_sized(
         }
         writer.write_all(&buffer[..n]).map_err(disk_error)?;
         received += n as u64;
-        manager.update(|s| s.completed_bytes = base + received);
+        manager.reached(base + received);
     }
     writer.sync_all().map_err(disk_error)?;
     if received != limit {

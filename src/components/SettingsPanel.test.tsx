@@ -13,6 +13,7 @@ import SettingsPanel from "./SettingsPanel";
 import * as models from "../lib/models";
 import * as settingsApi from "../lib/settings";
 import * as songs from "../lib/songs";
+import * as updates from "../lib/updates";
 
 vi.mock("./ModelsPanel", () => ({ default: () => <p>Download panel</p> }));
 vi.mock("../lib/models", async (importOriginal) => ({
@@ -39,7 +40,18 @@ vi.mock("../lib/songs", async (importOriginal) => ({
   deleteSongs: vi.fn((ids: string[]) => Promise.resolve(ids)),
 }));
 
+vi.mock("../lib/updates", async (importOriginal) => ({
+  ...(await importOriginal<typeof updates>()),
+  useUpdateStatus: vi.fn(),
+  checkForUpdates: vi.fn().mockResolvedValue(undefined),
+  restartToUpdate: vi.fn().mockResolvedValue(undefined),
+}));
+
 const defaults = settingsApi.DEFAULT_SETTINGS;
+const updateStatus = (
+  state: updates.UpdateStatus["state"],
+  version: string | null = null,
+): updates.UpdateStatus => ({ ...updates.NO_UPDATES, state, version });
 const song = (id: string, trashedMs: number | null) =>
   ({ id, trashedMs, request: { title: id } }) as unknown as songs.Song;
 
@@ -57,6 +69,7 @@ function open(section?: Parameters<typeof SettingsPanel>[0]["initialSection"]) {
 }
 
 beforeEach(() => {
+  vi.mocked(updates.useUpdateStatus).mockReturnValue(updates.NO_UPDATES);
   vi.mocked(settingsApi.getSettings).mockResolvedValue(defaults);
   vi.mocked(settingsApi.updateSettings).mockImplementation((s) =>
     Promise.resolve(s),
@@ -330,5 +343,87 @@ describe("Settings › Help & About", () => {
     await user.click(screen.getByRole("button", { name: "View licenses" }));
     expect(models.openThirdPartyNotices).toHaveBeenCalledOnce();
     expect(props.warn).not.toHaveBeenCalled();
+  });
+
+  it("checks for updates and turns automatic updates off or early versions on", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updates.useUpdateStatus).mockReturnValue(
+      updateStatus("upToDate"),
+    );
+    const props = open("about");
+    expect(
+      await screen.findByText("Version 0.8.0 (7db2b63) · Aulo is up to date."),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/never your songs or anything about you/),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect(updates.checkForUpdates).toHaveBeenCalledWith(false);
+    const auto = screen.getByRole("switch", {
+      name: "Install updates automatically",
+    });
+    expect(auto).toHaveAttribute("aria-checked", "true");
+    await user.click(auto);
+    expect(settingsApi.updateSettings).toHaveBeenLastCalledWith({
+      ...defaults,
+      autoUpdate: false,
+    });
+    await user.click(
+      screen.getByRole("switch", { name: "Get new versions early" }),
+    );
+    expect(settingsApi.updateSettings).toHaveBeenLastCalledWith({
+      ...defaults,
+      autoUpdate: false,
+      betaUpdates: true,
+    });
+    expect(props.warn).not.toHaveBeenCalled();
+  });
+
+  it("downloads a found version when asked and marks Help & About", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updates.useUpdateStatus).mockReturnValue(
+      updateStatus("available", "0.9.9"),
+    );
+    open("about");
+    expect(
+      await screen.findByText(/Aulo 0\.9\.9 is available\./),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Update available")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    expect(updates.checkForUpdates).toHaveBeenCalledWith(true);
+  });
+
+  it("restarts into a downloaded update, or says why not now", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updates.useUpdateStatus).mockReturnValue(
+      updateStatus("ready", "0.9.9"),
+    );
+    vi.mocked(updates.restartToUpdate).mockRejectedValueOnce(
+      "Aulo will update when the songs being made are finished, or when you quit.",
+    );
+    const props = open("about");
+    expect(
+      await screen.findByText(
+        /It installs when you quit Aulo, or restart now\./,
+      ),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Restart now" }));
+    expect(updates.restartToUpdate).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(props.warn).toHaveBeenCalledWith(
+        "Aulo will update when the songs being made are finished, or when you quit.",
+      ),
+    );
+  });
+
+  it("shows no update controls in a copy that doesn’t update itself", async () => {
+    open("about");
+    expect(await screen.findByText("Version 0.8.0 (7db2b63)")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Check for updates" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("switch", { name: "Install updates automatically" }),
+    ).not.toBeInTheDocument();
   });
 });

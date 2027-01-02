@@ -34,9 +34,17 @@ import {
   type StorageUsage,
 } from "../lib/settings";
 import { appVersion, deleteSongs, type Song } from "../lib/songs";
+import {
+  checkForUpdates,
+  restartToUpdate,
+  updateLine,
+  updateWaiting,
+  useUpdateStatus,
+  type UpdateStatus,
+} from "../lib/updates";
 import { LYRICS_STYLES } from "../lib/covers/lyrics";
 
-type Section = "creating" | "storage" | "models" | "assistant" | "about";
+export type Section = "creating" | "storage" | "models" | "assistant" | "about";
 
 const SECTIONS: [Section, string, ReactNode][] = [
   ["creating", "Creating", <Sparkles key="c" size={17} />],
@@ -556,10 +564,122 @@ const CREDITS: [string, string][] = [
   ["Bricolage Grotesque, Figtree", "Typefaces. SIL Open Font License."],
 ];
 
+/** Settings › Help & About › Updates. */
+function UpdatesRows({
+  version,
+  status,
+  settings,
+  onChange,
+  warn,
+}: {
+  version: string | null;
+  status: UpdateStatus;
+  settings: Settings;
+  onChange: (next: Settings) => void;
+  warn: (text: string) => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const line = updateLine(status);
+  const detail = [version ? `Version ${version}` : null, line]
+    .filter(Boolean)
+    .join(" · ");
+  const run = (action: () => Promise<void>, fallback: string) => {
+    setAsking(true);
+    void action()
+      .catch((e: unknown) => warn(problem(e, fallback)))
+      .finally(() => setAsking(false));
+  };
+  const working =
+    asking || status.state === "checking" || status.state === "downloading";
+  if (status.state === "off") {
+    return <Row title="Aulo" detail={detail || undefined} />;
+  }
+  return (
+    <>
+      <Row title="Aulo" detail={detail || undefined}>
+        {status.state === "ready" ? (
+          <button
+            className="small"
+            disabled={asking}
+            onClick={() =>
+              run(restartToUpdate, "Aulo couldn’t install the update.")
+            }
+          >
+            Restart now
+          </button>
+        ) : status.state === "available" ? (
+          <button
+            className="small"
+            disabled={working}
+            onClick={() =>
+              run(
+                () => checkForUpdates(true),
+                "Aulo couldn’t download the update.",
+              )
+            }
+          >
+            Update
+          </button>
+        ) : (
+          <button
+            className="secondary small"
+            disabled={working}
+            onClick={() =>
+              run(
+                () => checkForUpdates(false),
+                "Aulo couldn’t check for updates.",
+              )
+            }
+          >
+            {working && <LoaderCircle size={15} className="spin" />}
+            Check for updates
+          </button>
+        )}
+      </Row>
+      <Row
+        title="Install updates automatically"
+        detail="New versions download in the background and install when you quit Aulo. When it checks, Aulo sends only its version and the kind of computer, never your songs or anything about you."
+      >
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.autoUpdate}
+          aria-label="Install updates automatically"
+          className={settings.autoUpdate ? "switch on" : "switch"}
+          onClick={() =>
+            onChange({ ...settings, autoUpdate: !settings.autoUpdate })
+          }
+        />
+      </Row>
+      <Row
+        title="Get new versions early"
+        detail="Try new versions of Aulo before everyone else. They may have more problems."
+      >
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.betaUpdates}
+          aria-label="Get new versions early"
+          className={settings.betaUpdates ? "switch on" : "switch"}
+          onClick={() =>
+            onChange({ ...settings, betaUpdates: !settings.betaUpdates })
+          }
+        />
+      </Row>
+    </>
+  );
+}
+
 function AboutSection({
+  settings,
+  onChange,
+  updates,
   notify,
   warn,
 }: {
+  settings: Settings;
+  onChange: (next: Settings) => void;
+  updates: UpdateStatus;
   notify: (text: string) => void;
   warn: (text: string) => void;
 }) {
@@ -579,7 +699,13 @@ function AboutSection({
   }, [desktop]);
   return (
     <>
-      <Row title="Aulo" detail={version ? `Version ${version}` : undefined} />
+      <UpdatesRows
+        version={version}
+        status={updates}
+        settings={settings}
+        onChange={onChange}
+        warn={warn}
+      />
       <Row
         title="Problem report"
         detail="If something isn’t working, save a report and send it to whoever helps you. It describes Aulo, this computer and how your recent songs went. It has none of your songs, lyrics, styles, titles or your name, and Aulo never sends it anywhere."
@@ -647,6 +773,7 @@ export default function SettingsPanel({
 }) {
   const [section, setSection] = useState<Section>(initialSection);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const updates = useUpdateStatus();
   useEffect(() => {
     let active = true;
     getSettings().then(
@@ -689,6 +816,9 @@ export default function SettingsPanel({
             >
               {icon}
               {label}
+              {id === "about" && updateWaiting(updates) && (
+                <span className="update-dot" aria-label="Update available" />
+              )}
             </button>
           ))}
         </nav>
@@ -727,7 +857,13 @@ export default function SettingsPanel({
             )}
             {section === "assistant" && <AssistantSection />}
             {section === "about" && (
-              <AboutSection notify={notify} warn={warn} />
+              <AboutSection
+                settings={settings}
+                onChange={change}
+                updates={updates}
+                notify={notify}
+                warn={warn}
+              />
             )}
           </div>
         </section>

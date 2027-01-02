@@ -297,6 +297,10 @@ pub async fn engine_status(app: tauri::AppHandle) -> Result<EngineStatus, String
     if let Err(reason) = plan {
         return Ok(EngineStatus::unavailable("unsupported", reason));
     }
+    // After an update, its engine files go into place before the engine may start.
+    if let Some((state, message)) = crate::engine_files::status(&app) {
+        return Ok(EngineStatus::unavailable(state, message));
+    }
     if let Some(status) = app.state::<EngineCache>().reusable(Instant::now()) {
         return Ok(status);
     }

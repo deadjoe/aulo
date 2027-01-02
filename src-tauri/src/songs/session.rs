@@ -123,6 +123,13 @@ impl SongService {
                 old.kill();
                 self.forget_engine();
             }
+            crate::engine_files::wait(app, || self.start_cancelled()).map_err(|reason| {
+                if reason == "cancelled" {
+                    "engine_start"
+                } else {
+                    reason
+                }
+            })?;
             let resources = engine::resources(app).map_err(|_| "engine_damaged")?;
             *engine = Some(
                 self.start_engine(base, &resources, model_root)

@@ -94,6 +94,31 @@ def missing_libraries(folder: Path) -> list[str]:
     return missing
 
 
+def check_file_list(root: Path, platform: str) -> None:
+    """On Windows, engine/yue2cpp.json names exactly the files of engine/yue2cpp, with
+    their sizes and hashes: Aulo removes a file the list does not name, and downloads one
+    whose bytes differ (src-tauri/src/engine_files.rs). macOS has no list."""
+    import hashlib
+
+    listing = root / "yue2cpp.json"
+    if platform != "win32":
+        if listing.exists():
+            raise RuntimeError("engine/yue2cpp.json belongs only in the Windows engine")
+        return
+    data = json.loads(listing.read_text(encoding="utf-8"))
+    if data.get("schemaVersion") != 1 or data.get("version") != build_engine.YUE2CPP_VERSION:
+        raise RuntimeError(f"engine/yue2cpp.json is not for yue2.cpp {build_engine.YUE2CPP_VERSION}")
+    listed = {f["name"]: f for f in data["files"]}
+    present = {p.name: p for p in (root / "yue2cpp").iterdir()}
+    if set(listed) != set(present):
+        raise RuntimeError(f"engine/yue2cpp.json and engine/yue2cpp differ: "
+                           f"{sorted(set(listed) ^ set(present))}")
+    for name, path in present.items():
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if (listed[name]["bytes"], listed[name]["sha256"]) != (path.stat().st_size, digest):
+            raise RuntimeError(f"engine/yue2cpp.json has the wrong size or hash for {name}")
+
+
 def check(root: Path) -> dict:
     root = root.resolve(strict=True)
     prefix = root / "python"
@@ -135,6 +160,7 @@ def check(root: Path) -> dict:
     duplicates = duplicated_files(root)
     if duplicates:
         raise RuntimeError(f"Identical copies of large files in the shipped engine: {duplicates}")
+    check_file_list(root, platform)
     versions = build_engine.describe(prefix)
     recorded = json.loads((root / "engine.json").read_text(encoding="utf-8"))
     if recorded != versions:

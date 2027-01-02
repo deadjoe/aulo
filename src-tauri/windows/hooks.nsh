@@ -1,5 +1,54 @@
 ; Aulo's additions to the Windows installer that Tauri builds.
 ;
+; The engine folder on updates. Aulo's update installer carries everything but
+; engine\yue2cpp, the GGUF engine's files (a gigabyte, mostly NVIDIA's CUDA libraries),
+; which Aulo downloads and moves into place itself, file by file, only when they change
+; (src-tauri/src/engine_files.rs). An update installer only adds and overwrites files, so
+; before it does, this empties the engine folder except engine\yue2cpp: a file an older
+; version had and the new one doesn't must not stay behind. A full installer run over an
+; earlier install brings the whole engine, so it empties the folder entirely. The
+; uninstaller only deletes the files its own installer wrote, so it removes the whole
+; engine folder itself.
+
+!macro NSIS_HOOK_PREINSTALL
+  ; Only a folder Aulo is installed in: a folder chosen for a first install may hold
+  ; someone else's "engine".
+  ${IfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ; Nothing of Aulo's here yet.
+  ${ElseIf} $UpdateMode = 1
+    Push $0
+    Push $1
+    ClearErrors
+    FindFirst $0 $1 "$INSTDIR\engine\*"
+    ${DoUntil} ${Errors}
+      ${If} $1 != "."
+      ${AndIf} $1 != ".."
+      ${AndIf} $1 != "yue2cpp"
+      ${AndIf} $1 != ""
+        ${If} ${FileExists} "$INSTDIR\engine\$1\*.*"
+          RMDir /r "$INSTDIR\engine\$1"
+        ${Else}
+          Delete "$INSTDIR\engine\$1"
+        ${EndIf}
+      ${EndIf}
+      ClearErrors
+      FindNext $0 $1
+    ${Loop}
+    FindClose $0
+    Pop $1
+    Pop $0
+  ${Else}
+    RMDir /r "$INSTDIR\engine"
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    RMDir /r "$INSTDIR\engine"
+    RMDir "$INSTDIR"
+  ${EndIf}
+!macroend
+
 ; Music models normally live in Aulo's own data folder, which the uninstaller already
 ; deletes when "Delete the application data" is ticked (or /DELETEAPPDATA is given).
 ; On a Windows account whose name is not plain ASCII, the engine cannot open that
