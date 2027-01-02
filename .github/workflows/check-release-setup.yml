@@ -81,7 +81,12 @@ jobs:
           curl -sSI "https://download.aulo.studio/$key" | grep -iE '^(http|server|cf-cache-status)' || true
           # The second request comes from Cloudflare's cache when the Aulo downloads cache
           # rule is in place (a .txt file is not cached by default).
-          if curl -sSI "https://download.aulo.studio/$key" | grep -qi '^cf-cache-status: HIT'; then
+          for i in 1 2 3; do
+            curl -sS -D - -o /dev/null "https://download.aulo.studio/$key" | grep -iE '^(cf-cache-status|cache-control|age|content-type|last-modified|etag)' | tr '\n' ' '
+            echo
+            sleep 2
+          done
+          if curl -sS -D - -o /dev/null "https://download.aulo.studio/$key" | grep -qi '^cf-cache-status: HIT'; then
             echo "ok: the cache rule serves downloads from Cloudflare's cache"
           else echo "::warning::download.aulo.studio did not come from the cache (cache rule)"; fi
           if curl -fsS --tls-max 1.1 "https://download.aulo.studio/$key" -o /dev/null 2>/dev/null; then
