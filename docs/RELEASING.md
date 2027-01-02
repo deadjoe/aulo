@@ -22,7 +22,7 @@ These repository secrets are checked by the _Check release setup_ workflow:
    - Publishing uploads the packages, plus any Windows engine files R2 doesn't have yet.
    - It records the release in Workers KV.
    - No channel offers the release yet.
-2. Install the DMG and the Windows installer by hand and test them, or let beta computers test the release first:
+2. Run _Check release_ with the version: it checks from outside what the update service offers, each package's signature and contents, the Windows engine files and both installers. Then install the DMG and the Windows installer by hand and test them, or let beta computers test the release first:
    - Run _Release channel_ with `promote`, the version, channel `beta` and rollout 100.
    - Beta computers are the ones with Settings › Get new versions early turned on.
 3. Offer the release to everyone: run _Release channel_ with `promote`, channel `stable`, and a rollout.

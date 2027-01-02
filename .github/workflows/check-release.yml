@@ -12,9 +12,6 @@ on:
       from:
         description: The version an installed Aulo has
         default: "0.0.1"
-  push:
-    branches: [claude/check-release]
-    paths: [scripts/check_release.py, .github/workflows/check-release.yml]
 
 permissions:
   contents: read
@@ -26,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get install -y -qq minisign > /dev/null
       - name: Check the release
-        run: python3 scripts/check_release.py "${VERSION:-0.9.9}" --from "${FROM:-0.9.8}"
+        run: python3 scripts/check_release.py "$VERSION" --from "$FROM"
         env:
           VERSION: ${{ inputs.version }}
           FROM: ${{ inputs.from }}
