@@ -607,7 +607,8 @@ function UpdatesRows({
           >
             Restart now
           </button>
-        ) : status.state === "available" ? (
+        ) : status.state === "available" ||
+          (status.state === "failed" && status.version) ? (
           <button
             className="small"
             disabled={working}
@@ -618,7 +619,7 @@ function UpdatesRows({
               )
             }
           >
-            Update
+            {status.state === "failed" ? "Try again" : "Update"}
           </button>
         ) : (
           <button

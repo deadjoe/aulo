@@ -225,6 +225,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tempfile",
+ "tokio",
  "trash",
  "uuid",
  "windows 0.101.0",

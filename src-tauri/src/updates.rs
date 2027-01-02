@@ -26,6 +26,12 @@ const ENDPOINT: &str =
 /// The first look after Aulo opens, and how often it looks after that.
 const FIRST_CHECK: Duration = Duration::from_secs(2 * 60);
 const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// After a look that failed (no connection, say), the next one comes sooner.
+const RETRY: Duration = Duration::from_secs(60 * 60);
+/// The question to the update service is small: no answer in this long is a failure.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+/// A package may take as long as the connection needs, but not stand still this long.
+const STALL: Duration = Duration::from_secs(60);
 /// This computer's lasting choices for updates, in the data folder.
 const STATE: &str = "state.json";
 
@@ -214,59 +220,128 @@ fn busy(app: &tauri::AppHandle) -> Option<&'static str> {
     }
 }
 
+/// Where a look went wrong, which decides what Settings says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// The update service couldn't be asked, or gave no usable answer.
+    Check,
+    /// A new version was found but its package or engine files didn't download.
+    Download,
+    /// The package downloaded but its signature didn't match: it isn't kept.
+    Damaged,
+    /// Anything else, such as the data folder.
+    Other,
+}
+
+#[derive(Debug)]
+struct Failure {
+    stage: Stage,
+    version: Option<String>,
+    detail: String,
+}
+
+impl Failure {
+    fn at(stage: Stage, version: Option<&str>) -> impl Fn(String) -> Failure + '_ {
+        move |detail| Failure {
+            stage,
+            version: version.map(str::to_owned),
+            detail,
+        }
+    }
+}
+
+/// What Settings says after a look failed.
+fn failure_message(stage: Stage, version: Option<&str>) -> String {
+    let version = version.map_or("the new version".to_string(), |v| format!("Aulo {v}"));
+    match stage {
+        Stage::Check => "Aulo couldn’t reach its update service. Check the internet \
+            connection and try again; Aulo also tries again by itself."
+            .into(),
+        Stage::Download => format!(
+            "Aulo couldn’t download {version}. Check the internet connection and try \
+             again; Aulo also tries again by itself."
+        ),
+        Stage::Damaged => format!(
+            "The download of {version} didn’t pass Aulo’s safety check, so it wasn’t \
+             kept. Aulo tries again later by itself."
+        ),
+        Stage::Other => "Aulo couldn’t update just now. It tries again later by itself.".into(),
+    }
+}
+
+/// A download error from the updater: a signature that doesn't match is not a network
+/// problem, and Settings says so.
+fn download_stage(error: &tauri_plugin_updater::Error) -> Stage {
+    use tauri_plugin_updater::Error as E;
+    match error {
+        E::Minisign(_)
+        | E::Base64(_)
+        | E::SignatureUtf8(_)
+        | E::SignedVersionMismatch { .. }
+        | E::MissingSignedVersion => Stage::Damaged,
+        _ => Stage::Download,
+    }
+}
+
 /// Look for a new version, and download it when *download* says so (or it is already
-/// downloaded). Only one look runs at a time.
-async fn look(app: tauri::AppHandle, download: bool) {
+/// downloaded). Only one look runs at a time. False when the look failed.
+async fn look(app: tauri::AppHandle, download: bool) -> bool {
     let updates = app.state::<Updates>().inner().clone();
     if !updates.claim() {
-        return;
+        return true;
     }
     let result = look_inner(&app, &updates, download).await;
-    if let Err(error) = result {
-        note(&app, &format!("update failed: {error}"));
+    let ok = result.is_ok();
+    if let Err(failure) = result {
+        note(
+            &app,
+            &format!("update failed ({:?}): {}", failure.stage, failure.detail),
+        );
         updates.set(&app, |s| {
             *s = UpdateStatus {
                 checked_at: s.checked_at,
-                message: Some(
-                    "Aulo couldn’t check for updates. It tries again later by itself.".into(),
-                ),
+                version: failure.version.clone(),
+                message: Some(failure_message(failure.stage, failure.version.as_deref())),
                 ..UpdateStatus::new("failed")
             }
         });
     }
     updates.release();
+    ok
 }
 
 async fn look_inner(
     app: &tauri::AppHandle,
     updates: &Updates,
     download: bool,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     if updates.ready() {
         // Downloaded already; it installs when Aulo quits.
         return Ok(());
     }
-    let folder = folder(app)?;
+    let other = Failure::at(Stage::Other, None);
+    let asking = Failure::at(Stage::Check, None);
+    let folder = folder(app).map_err(&other)?;
     let settings = crate::settings::current(app);
     updates.set(app, |s| s.state = "checking");
     let url = tauri::Url::parse(&endpoint(settings.beta_updates, bucket(&folder)))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| other(e.to_string()))?;
     let handle = app.clone();
     let updater = app
         .updater_builder()
         .endpoints(vec![url])
-        .map_err(|e| e.to_string())?
-        .timeout(Duration::from_secs(60))
+        .map_err(|e| other(e.to_string()))?
+        .timeout(CHECK_TIMEOUT)
         // Windows: the installer replaces the engine's files, so it must not be running.
         .on_before_exit(move || handle.state::<crate::songs::SongService>().shutdown())
         .build()
-        .map_err(|e| e.to_string())?;
-    let found = updater.check().await.map_err(|e| e.to_string())?;
+        .map_err(|e| other(e.to_string()))?;
+    let found = updater.check().await.map_err(|e| asking(e.to_string()))?;
     let checked = now_ms();
     let mut saved = read_saved(&folder);
     saved.checked_at = Some(checked);
     write_saved(&folder, &saved);
-    let Some(update) = found else {
+    let Some(mut update) = found else {
         remove_packages(&folder, None);
         updates.set(app, |s| {
             *s = UpdateStatus {
@@ -301,7 +376,9 @@ async fn look_inner(
         });
         return Ok(());
     }
-    let engine = engine_list(&update)?;
+    let fetching = Failure::at(Stage::Download, Some(&version));
+    let storing = Failure::at(Stage::Other, Some(&version));
+    let engine = engine_list(&update).map_err(&asking)?;
     updates.set(app, |s| {
         *s = UpdateStatus {
             version: Some(version.clone()),
@@ -310,36 +387,55 @@ async fn look_inner(
         }
     });
     if downloaded.is_none() {
+        // The check's time limit would cut off a package on a slow connection: the
+        // download instead fails only when it stands still.
+        update.timeout = None;
+        let started = Instant::now();
+        let moved = std::sync::atomic::AtomicU64::new(0);
         let mut got = 0u64;
         let mut shown = Instant::now();
-        let bytes = update
-            .download(
-                |chunk, total| {
-                    got += chunk as u64;
-                    if shown.elapsed() >= Duration::from_millis(250) {
-                        shown = Instant::now();
-                        updates.set(app, |s| {
-                            s.downloaded = got;
-                            s.total = total.unwrap_or(0);
-                        });
-                    }
-                },
-                || {},
-            )
+        let downloading = update.download(
+            |chunk, total| {
+                got += chunk as u64;
+                moved.store(
+                    started.elapsed().as_millis() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                if shown.elapsed() >= Duration::from_millis(250) {
+                    shown = Instant::now();
+                    updates.set(app, |s| {
+                        s.downloaded = got;
+                        s.total = total.unwrap_or(0);
+                    });
+                }
+            },
+            || {},
+        );
+        let idle = || {
+            let last = Duration::from_millis(moved.load(std::sync::atomic::Ordering::Relaxed));
+            started.elapsed().saturating_sub(last)
+        };
+        let bytes = unless_stalled(downloading, idle, STALL, Duration::from_secs(5))
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(&fetching)?
+            .map_err(|e| Failure {
+                stage: download_stage(&e),
+                version: Some(version.clone()),
+                detail: e.to_string(),
+            })?;
         fs::create_dir_all(package.parent().expect("a version folder"))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| storing(e.to_string()))?;
         let partial = package.with_extension("partial");
-        fs::write(&partial, &bytes).map_err(|e| e.to_string())?;
-        fs::rename(&partial, &package).map_err(|e| e.to_string())?;
+        fs::write(&partial, &bytes).map_err(|e| storing(e.to_string()))?;
+        fs::rename(&partial, &package).map_err(|e| storing(e.to_string()))?;
     }
     if let Some(wanted) = engine {
         let handle = app.clone();
         let updates = updates.clone();
         tauri::async_runtime::spawn_blocking(move || prefetch(&handle, &updates, &wanted))
             .await
-            .map_err(|e| e.to_string())??;
+            .map_err(|e| storing(e.to_string()))?
+            .map_err(&fetching)?;
     }
     updates.0.held().pending = Some(Pending { update, package });
     updates.set(app, |s| {
@@ -362,6 +458,26 @@ fn engine_list(update: &Update) -> Result<Option<crate::engine_files::List>, Str
                 serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
             list.validate()?;
             Ok(Some(list))
+        }
+    }
+}
+
+/// *work*, unless *idle* (how long since it last made progress) reaches *stall* first;
+/// looked at every *every*.
+async fn unless_stalled<F: std::future::Future>(
+    work: F,
+    idle: impl Fn() -> Duration,
+    stall: Duration,
+    every: Duration,
+) -> Result<F::Output, String> {
+    let mut work = std::pin::pin!(work);
+    loop {
+        match tokio::time::timeout(every, &mut work).await {
+            Ok(output) => return Ok(output),
+            Err(_) if idle() >= stall => {
+                return Err(format!("no progress for {} s", stall.as_secs()))
+            }
+            Err(_) => {}
         }
     }
 }
@@ -441,8 +557,8 @@ pub fn start(app: &tauri::AppHandle) {
         std::thread::sleep(FIRST_CHECK);
         loop {
             let auto = crate::settings::current(&handle).auto_update;
-            tauri::async_runtime::block_on(look(handle.clone(), auto));
-            std::thread::sleep(EVERY);
+            let ok = tauri::async_runtime::block_on(look(handle.clone(), auto));
+            std::thread::sleep(if ok { EVERY } else { RETRY });
         }
     });
 }
@@ -513,6 +629,42 @@ fn install(app: &tauri::AppHandle, pending: Pending, reopen: bool) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_says_what_went_wrong() {
+        assert!(failure_message(Stage::Check, None).contains("couldn’t reach"));
+        let download = failure_message(Stage::Download, Some("0.9.9"));
+        assert!(
+            download.contains("couldn’t download Aulo 0.9.9"),
+            "{download}"
+        );
+        let damaged = failure_message(Stage::Damaged, Some("0.9.9"));
+        assert!(damaged.contains("safety check"), "{damaged}");
+        assert!(failure_message(Stage::Download, None).contains("the new version"));
+        let signature = tauri_plugin_updater::Error::SignatureUtf8("x".into());
+        assert_eq!(download_stage(&signature), Stage::Damaged);
+        let network = tauri_plugin_updater::Error::Network("reset".into());
+        assert_eq!(download_stage(&network), Stage::Download);
+    }
+
+    #[test]
+    fn a_download_fails_only_when_it_stands_still() {
+        let ms = Duration::from_millis;
+        tauri::async_runtime::block_on(async {
+            // Slow but moving: it finishes, however long it takes.
+            let slow = async {
+                tokio::time::sleep(ms(80)).await;
+                7
+            };
+            assert_eq!(unless_stalled(slow, || ms(0), ms(30), ms(10)).await, Ok(7));
+            // Standing still: it fails once the stall is reached.
+            let stuck = std::future::pending::<()>();
+            let started = Instant::now();
+            let failed = unless_stalled(stuck, || started.elapsed(), ms(30), ms(10)).await;
+            assert!(failed.is_err());
+            assert!(started.elapsed() < ms(1000));
+        });
+    }
 
     #[test]
     fn the_update_service_hears_only_version_platform_channel_and_a_random_number() {
