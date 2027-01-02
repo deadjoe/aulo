@@ -575,7 +575,12 @@ mod tests {
         )
         .unwrap();
         let updater = &config["plugins"]["updater"];
-        assert!(updater["pubkey"].is_string());
+        // Aulo's updater key, as `tauri signer generate` writes it: base64 of
+        // "untrusted comment: minisign public key: …" and the key.
+        assert!(updater["pubkey"]
+            .as_str()
+            .unwrap()
+            .starts_with("dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6"));
         assert_eq!(updater["windows"]["installMode"], "passive");
     }
 }
