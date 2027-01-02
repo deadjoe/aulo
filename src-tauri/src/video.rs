@@ -350,6 +350,11 @@ pub async fn finish_video(
     })?;
     let folder = saved_folder_name(&saved).unwrap_or_default();
     app.state::<LastExport>().remember(saved);
+    crate::usage::count(&app, "video");
+    if crate::settings::current(&app).video_lyrics {
+        // Lyrics were asked for; a song without lyrics still makes a video without them.
+        crate::usage::count(&app, "video.lyrics");
+    }
     Ok(folder)
 }
 

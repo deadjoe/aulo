@@ -48,7 +48,11 @@ jobs:
         run: |
           id=$(python3 ../../scripts/releases.py namespace)
           [[ "$id" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::no Workers KV namespace id"; exit 1; }
-          sed "s/KV_NAMESPACE_ID/$id/" wrangler.toml > wrangler.deploy.toml
+          # The token needs D1 Edit for this (docs/STATS.md).
+          db=$(python3 ../../scripts/releases.py database)
+          [[ "$db" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::no D1 database id"; exit 1; }
+          sed -e "s/KV_NAMESPACE_ID/$id/" -e "s/D1_DATABASE_ID/$db/" wrangler.toml > wrangler.deploy.toml
+          npx wrangler d1 migrations apply aulo-stats --remote --config wrangler.deploy.toml
           npx wrangler deploy --config wrangler.deploy.toml
       - name: The service answers
         # Only main reaches the service computers ask, even when run by hand elsewhere.
@@ -63,6 +67,11 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' \
             "https://updates.aulo.studio/v1/check/darwin/aarch64/999.0.0?channel=stable&bucket=0")
           [ "$code" = 204 ] || { echo "::error::check answered $code, expected 204"; exit 1; }
+          # Reports reach the Worker (the zone's rules let POST /v1/report through); an
+          # empty one is refused without counting anything.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+            --data '{}' https://updates.aulo.studio/v1/report)
+          [ "$code" = 400 ] || { echo "::error::a report answered $code, expected 400 (docs/STATS.md, zone rules)"; exit 1; }
           echo "ok: updates.aulo.studio answers"
           python3 ../../scripts/releases.py status
         env:

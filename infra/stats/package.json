@@ -1,0 +1,18 @@
+{
+  "name": "aulo-stats",
+  "private": true,
+  "type": "module",
+  "description": "Aulo's usage statistics page at stats.aulo.studio (Cloudflare Worker, behind Cloudflare Access).",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  }
+}

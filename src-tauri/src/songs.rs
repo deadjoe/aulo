@@ -1220,6 +1220,15 @@ pub async fn export_song(
     })?;
     let folder = saved_folder_name(&saved).unwrap_or_default();
     *app.state::<LastExport>().0.held() = Some(saved);
+    crate::usage::count(
+        &app,
+        match format {
+            AudioFormat::M4a => "export.m4a",
+            AudioFormat::Mp3 => "export.mp3",
+            AudioFormat::Wav => "export.wav",
+            AudioFormat::Flac => "export.flac",
+        },
+    );
     Ok(Some(folder))
 }
 

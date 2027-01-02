@@ -835,6 +835,48 @@ svg {
   font-size: 13px;
   color: var(--muted);
 }
+.usage-report {
+  margin: 0 0 6px;
+}
+.usage-report p {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.usage-report pre {
+  margin-top: 8px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.welcome-usage {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 28px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: var(--surface);
+}
+.welcome-usage strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.welcome-usage p {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.welcome-usage .switch {
+  flex: none;
+}
 .settings-body .models-panel {
   padding: 0;
 }

@@ -18,6 +18,7 @@ mod songs;
 mod storage;
 mod support;
 mod updates;
+mod usage;
 mod version;
 mod video;
 use serde::Serialize;
@@ -384,6 +385,7 @@ pub fn run() {
         .manage(settings::SettingsStore::default())
         .manage(drafts::SavedStore::default())
         .manage(updates::Updates::default())
+        .manage(usage::Usage::default())
         .manage(engine_files::EngineFiles::default())
         .invoke_handler(tauri::generate_handler![
             inspect_hardware,
@@ -440,6 +442,7 @@ pub fn run() {
             version::app_version,
             updates::update_status,
             updates::check_for_updates,
+            usage::usage_report,
             updates::restart_to_update,
             support::save_report
         ])
@@ -456,6 +459,7 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || engine_files::prepare(&handle));
             updates::start(app.handle());
+            usage::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -1,6 +1,7 @@
 # Aulo's update service. Deployed by .github/workflows/update-service.yml, which fills in
-# the Workers KV namespace (titled aulo-releases, created there the first time) and
-# deploys with the repository's Cloudflare secrets. See docs/RELEASING.md.
+# the Workers KV namespace (titled aulo-releases, created there the first time),
+# and the D1 database (aulo-stats) the same way, and deploys with the repository's
+# Cloudflare secrets. See docs/RELEASING.md and docs/STATS.md.
 name = "aulo-updates"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
@@ -17,3 +18,10 @@ cpu_ms = 50
 [[kv_namespaces]]
 binding = "RELEASES"
 id = "KV_NAMESPACE_ID"
+
+# Usage statistics, counted per day (src/stats.js); infra/stats reads them.
+[[d1_databases]]
+binding = "STATS"
+database_name = "aulo-stats"
+database_id = "D1_DATABASE_ID"
+migrations_dir = "migrations"

@@ -33,6 +33,9 @@ vi.mock("../lib/settings", async (importOriginal) => ({
   engineMemory: vi.fn(),
   releaseEngine: vi.fn().mockResolvedValue(undefined),
   saveReport: vi.fn().mockResolvedValue(true),
+  usageReport: vi
+    .fn()
+    .mockResolvedValue('{\n  "schema": 1,\n  "version": "0.9.9"\n}'),
 }));
 vi.mock("../lib/songs", async (importOriginal) => ({
   ...(await importOriginal<typeof songs>()),
@@ -375,6 +378,29 @@ describe("Settings › Help & About", () => {
       ...defaults,
       autoUpdate: false,
       betaUpdates: true,
+    });
+    expect(props.warn).not.toHaveBeenCalled();
+  });
+
+  it("turns usage statistics off and shows the report exactly as it would be sent", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updates.useUpdateStatus).mockReturnValue(
+      updateStatus("upToDate"),
+    );
+    const props = open("about");
+    expect(screen.getByText(/Checks are counted/)).toBeVisible();
+    const sharing = await screen.findByRole("switch", {
+      name: "Share usage statistics",
+    });
+    expect(sharing).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText(/nothing that tells who you are/)).toBeVisible();
+    await user.click(screen.getByText("See what’s sent"));
+    expect(await screen.findByText(/"schema": 1/)).toBeVisible();
+    expect(settingsApi.usageReport).toHaveBeenCalledOnce();
+    await user.click(sharing);
+    expect(settingsApi.updateSettings).toHaveBeenLastCalledWith({
+      ...defaults,
+      usageStats: false,
     });
     expect(props.warn).not.toHaveBeenCalled();
   });

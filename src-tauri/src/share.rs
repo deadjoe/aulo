@@ -135,7 +135,9 @@ pub async fn share_song(
             .await
             .map_err(|e| e.to_string())?
             .map_err(|_| "The song could not be prepared for sharing.".to_string())?;
-    present(&app, window, path, title, anchor)
+    present(&app, window, path, title, anchor)?;
+    crate::usage::count(&app, "share");
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
