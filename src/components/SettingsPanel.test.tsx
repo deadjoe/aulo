@@ -393,6 +393,28 @@ describe("Settings › Help & About", () => {
     expect(updates.checkForUpdates).toHaveBeenCalledWith(true);
   });
 
+  it("says why a look failed, and tries a failed download again", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updates.useUpdateStatus).mockReturnValue({
+      ...updateStatus("failed"),
+      message: "Aulo couldn’t reach its update service.",
+    });
+    open("about");
+    expect(
+      await screen.findByText(/Aulo couldn’t reach its update service\./),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Check for updates" }));
+    expect(updates.checkForUpdates).toHaveBeenLastCalledWith(false);
+    cleanup();
+    vi.mocked(updates.useUpdateStatus).mockReturnValue({
+      ...updateStatus("failed", "0.9.9"),
+      message: "Aulo couldn’t download Aulo 0.9.9.",
+    });
+    open("about");
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(updates.checkForUpdates).toHaveBeenLastCalledWith(true);
+  });
+
   it("restarts into a downloaded update, or says why not now", async () => {
     const user = userEvent.setup();
     vi.mocked(updates.useUpdateStatus).mockReturnValue(
