@@ -142,7 +142,19 @@ fn a_missing_or_damaged_file_is_downloaded_again() {
     })
     .unwrap();
     fs::remove_file(f.dir.join("a.dll")).unwrap();
+    // Same size; a file system with coarse times may even keep the same time, so move it on
+    // as any later write would.
     fs::write(f.dir.join("b.dll"), b"bbbX").unwrap();
+    let modified = fs::metadata(f.dir.join("b.dll"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    fs::File::options()
+        .write(true)
+        .open(f.dir.join("b.dll"))
+        .unwrap()
+        .set_modified(modified + std::time::Duration::from_secs(2))
+        .unwrap();
     let server = Server::new(&[b"aaaa", b"bbbb"]);
     place(&f.dir, &wanted, &f.staging, &f.record, &|a, b| {
         server.fetch(a, b)
